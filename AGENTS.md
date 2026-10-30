@@ -20,6 +20,8 @@
 
 ## 必须
 
+- 代码注释统一使用中文（含 Doxygen）；标识符、协议字段和诊断字符串按项目约定保留
+
 - **Conventional Commits**——scope 见 `foray_docs/repository_structure.md` §6.6
 - 按逻辑单元**小步提交**，不得一次性提交全部代码
 - 维护 `plan.md` 最新状态，任意时刻可中断恢复

@@ -1,0 +1,111 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace foray_decision {
+
+// 当前类型仅为内部原型；正式跨仓类型由 foray_interfaces 提供后再替换或适配。
+enum class Skill : std::size_t {
+    Hold,
+    Patrol,
+    Pursue,
+    Resupply,
+    Retreat,
+    Count
+};
+
+struct WorldSnapshot {
+    bool valid = false;
+    std::uint64_t timestamp_ms = 0;  // 单调时钟时间戳，单位毫秒。
+    double hp_ratio = 0.0;  // 剩余血量除以最大血量，取值范围为 [0, 1]。
+    int ammo = 0;
+    bool navigation_available = false;
+    bool supply_available = false;
+    bool enemy_visible = false;
+    bool enemy_confirmed = false;  // 上游明确给出的敌我识别结果。
+    bool emergency_stop = false;
+};
+
+struct ActionMask {
+    std::array<bool, static_cast<std::size_t>(Skill::Count)> allowed{};
+
+    bool allows(Skill skill) const
+    {
+        const auto index = static_cast<std::size_t>(skill);
+        return index < allowed.size() && allowed[index];
+    }
+
+    void set(Skill skill, bool value)
+    {
+        const auto index = static_cast<std::size_t>(skill);
+        if (index < allowed.size()) {
+            allowed[index] = value;
+        }
+    }
+};
+
+enum class DecisionReason {
+    Selected,
+    InvalidWorld,
+    StaleWorld,
+    EmergencyStop,
+    MaskedAction,
+    DefaultPatrol,
+    ConfirmedEnemy,
+    LowAmmo,
+    EmptyAmmo,
+    LowHp,
+    NoPositiveScore,
+    RecoveringHp,
+    NavigationUnavailable,
+    InvalidConfig
+};
+
+/// 将原因转为稳定诊断文本；未知枚举值返回 Unknown。
+constexpr const char *decision_reason_name(DecisionReason reason)
+{
+    switch (reason) {
+        case DecisionReason::Selected: return "Selected";
+        case DecisionReason::InvalidWorld: return "InvalidWorld";
+        case DecisionReason::StaleWorld: return "StaleWorld";
+        case DecisionReason::EmergencyStop: return "EmergencyStop";
+        case DecisionReason::MaskedAction: return "MaskedAction";
+        case DecisionReason::DefaultPatrol: return "DefaultPatrol";
+        case DecisionReason::ConfirmedEnemy: return "ConfirmedEnemy";
+        case DecisionReason::LowAmmo: return "LowAmmo";
+        case DecisionReason::EmptyAmmo: return "EmptyAmmo";
+        case DecisionReason::LowHp: return "LowHp";
+        case DecisionReason::NoPositiveScore: return "NoPositiveScore";
+        case DecisionReason::RecoveringHp: return "RecoveringHp";
+        case DecisionReason::NavigationUnavailable: return "NavigationUnavailable";
+        case DecisionReason::InvalidConfig: return "InvalidConfig";
+    }
+    return "Unknown";
+}
+
+struct Decision {
+    Skill skill = Skill::Hold;
+    DecisionReason reason = DecisionReason::Selected;
+};
+
+struct DecisionConfig {
+    // 以下均为离线演示值，不代表比赛规则或实车标定结果。
+    double retreat_hp_ratio = 0.30;
+    int low_ammo_count = 5;
+    std::uint64_t max_snapshot_age_ms = 250;
+    int patrol_score = 10;
+    int pursue_score = 50;
+    int resupply_low_ammo_score = 40;
+    int resupply_empty_score = 70;
+    int retreat_score = 100;
+    double retreat_exit_hp_ratio = 0.50;  // 演示退出阈值，必须高于进入阈值。
+};
+
+/// 每台机器人单独持有，由同一调用线程维护；新会话可重新构造以重置。
+struct DecisionState {
+    bool retreat_active = false;
+};
+
+}  // 命名空间 foray_decision

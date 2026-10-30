@@ -1,0 +1,69 @@
+#include "foray_decision/decision.hpp"
+
+#include <iostream>
+
+using namespace foray_decision;
+
+namespace {
+
+const char *skill_name(Skill skill)
+{
+    switch (skill) {
+        case Skill::Hold:
+            return "Hold";
+        case Skill::Patrol:
+            return "Patrol";
+        case Skill::Pursue:
+            return "Pursue";
+        case Skill::Resupply:
+            return "Resupply";
+        case Skill::Retreat:
+            return "Retreat";
+        case Skill::Count:
+            return "Invalid";
+    }
+    return "Invalid";
+}
+
+void show(const char *scene, const WorldSnapshot &world)
+{
+    constexpr std::uint64_t now_ms = 1000;
+    const Decision decision = run_decision(world, now_ms);
+    std::cout << scene << ": " << skill_name(decision.skill)
+              << " | reason=" << decision_reason_name(decision.reason) << '\n';
+}
+
+}  // 匿名命名空间
+
+int main()
+{
+    WorldSnapshot world;
+    world.valid = true;
+    world.timestamp_ms = 1000;
+    world.hp_ratio = 1.0;
+    world.ammo = 20;
+    world.navigation_available = true;
+    world.supply_available = true;
+
+    show("No target", world);
+    world.enemy_visible = true;
+    show("Unconfirmed target", world);
+    world.enemy_confirmed = true;
+    show("Confirmed enemy", world);
+    world.enemy_visible = false;
+    world.enemy_confirmed = false;
+    world.ammo = 3;  // 演示输入：低于默认的低弹药阈值。
+    show("Low ammo", world);
+    world.ammo = 0;
+    show("Empty ammo", world);
+    world.hp_ratio = 0.2;
+    show("Low HP", world);
+    world.timestamp_ms = 0;
+    show("Stale snapshot", world);
+    world.timestamp_ms = 1000;
+    world.emergency_stop = true;
+    show("Emergency stop", world);
+    world.emergency_stop = false;
+    world.navigation_available = false;
+    show("Navigation unavailable", world);
+}
