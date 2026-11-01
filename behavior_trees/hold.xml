@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root BTCPP_format="4" main_tree_to_execute="Hold">
+  <!-- 调度器先确认旧导航终止，再允许执行此保持节点。 -->
+  <BehaviorTree ID="Hold"><AlwaysSuccess/></BehaviorTree>
+</root>

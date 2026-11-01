@@ -10,4 +10,4 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
     return enforce_safety(world, mask, candidate, now_ms, config);
 }
 
-}  // 命名空间 foray_decision
+} // 命名空间 foray_decision

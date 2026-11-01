@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root BTCPP_format="4" main_tree_to_execute="Patrol">
+  <BehaviorTree ID="Patrol">
+    <Sequence>
+      <NavigationAvailable/>
+      <SelectPatrolGoal/>
+      <!-- 最多三次尝试是离线演示策略，可按实车需求修改。 -->
+      <RetryUntilSuccessful num_attempts="3">
+        <NavigatePatrolGoal/>
+      </RetryUntilSuccessful>
+      <AdvancePatrolGoal/>
+    </Sequence>
+  </BehaviorTree>
+</root>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root BTCPP_format="4" main_tree_to_execute="Retreat">
+  <BehaviorTree ID="Retreat">
+    <Sequence>
+      <NavigationAvailable/>
+      <SelectRetreatGoal/>
+      <RetryUntilSuccessful num_attempts="3"><NavigatePatrolGoal/></RetryUntilSuccessful>
+      <WaitForRecovery/>
+    </Sequence>
+  </BehaviorTree>
+</root>

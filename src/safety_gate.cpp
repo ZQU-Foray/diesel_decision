@@ -4,9 +4,9 @@
 
 namespace foray_decision {
 
-Decision enforce_safety(const WorldSnapshot &world,
-                        const ActionMask &mask, const Decision &candidate,
-                        std::uint64_t now_ms, const DecisionConfig &config)
+Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
+                        const Decision &candidate, std::uint64_t now_ms,
+                        const DecisionConfig &config)
 {
     if (world.emergency_stop) {
         return {Skill::Hold, DecisionReason::EmergencyStop};
@@ -23,30 +23,30 @@ Decision enforce_safety(const WorldSnapshot &world,
         return {Skill::Hold, DecisionReason::MaskedAction};
     }
     switch (candidate.skill) {
-        case Skill::Hold:
-            break;
-        case Skill::Patrol:
-        case Skill::Retreat:
-            if (!world.navigation_available) {
-                return {Skill::Hold, DecisionReason::MaskedAction};
-            }
-            break;
-        case Skill::Pursue:
-            if (!world.navigation_available || !world.enemy_visible ||
-                !world.enemy_confirmed || world.ammo <= 0 ||
-                world.hp_ratio <= config.retreat_hp_ratio) {
-                return {Skill::Hold, DecisionReason::MaskedAction};
-            }
-            break;
-        case Skill::Resupply:
-            if (!world.navigation_available || !world.supply_available) {
-                return {Skill::Hold, DecisionReason::MaskedAction};
-            }
-            break;
-        case Skill::Count:
+    case Skill::Hold:
+        break;
+    case Skill::Patrol:
+    case Skill::Retreat:
+        if (!world.navigation_available) {
             return {Skill::Hold, DecisionReason::MaskedAction};
+        }
+        break;
+    case Skill::Pursue:
+        if (!world.navigation_available || !world.enemy_visible ||
+            !world.enemy_confirmed || world.ammo <= 0 ||
+            world.hp_ratio <= config.retreat_hp_ratio) {
+            return {Skill::Hold, DecisionReason::MaskedAction};
+        }
+        break;
+    case Skill::Resupply:
+        if (!world.navigation_available || !world.supply_available) {
+            return {Skill::Hold, DecisionReason::MaskedAction};
+        }
+        break;
+    case Skill::Count:
+        return {Skill::Hold, DecisionReason::MaskedAction};
     }
     return candidate;
 }
 
-}  // 命名空间 foray_decision
+} // 命名空间 foray_decision

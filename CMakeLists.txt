@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(foray_decision VERSION 0.1.0 LANGUAGES CXX)
 
+option(FORAY_BUILD_SKILLS "Build BehaviorTree.CPP patrol execution prototype" OFF)
+
 add_library(foray_decision_core
     src/decision_engine.cpp
     src/hysteresis.cpp
@@ -30,6 +32,49 @@ if(BUILD_TESTING)
     add_test(NAME foray_hysteresis_test COMMAND foray_hysteresis_test)
 endif()
 
+if(FORAY_BUILD_SKILLS)
+    find_package(Threads REQUIRED)
+    find_package(behaviortree_cpp REQUIRED)
+    if(DEFINED behaviortree_cpp_VERSION AND behaviortree_cpp_VERSION VERSION_LESS 4)
+        message(FATAL_ERROR "Skill execution requires BehaviorTree.CPP 4")
+    endif()
+    # ROS/ament 安装与独立安装导出的命名空间不同；构建时别名不会自动被安装导出。
+    set(FORAY_BTCPP_TARGET "")
+    foreach(candidate IN ITEMS behaviortree_cpp::behaviortree_cpp BT::behaviortree_cpp behaviortree_cpp)
+        if(TARGET ${candidate})
+            set(FORAY_BTCPP_TARGET ${candidate})
+            break()
+        endif()
+    endforeach()
+    if(NOT FORAY_BTCPP_TARGET)
+        message(FATAL_ERROR
+            "behaviortree_cpp was found, but no supported imported target is available. "
+            "Exported targets: ${behaviortree_cpp_TARGETS}")
+    endif()
+    message(STATUS "Foray BehaviorTree.CPP target: ${FORAY_BTCPP_TARGET}")
+    add_library(foray_decision_skills src/skill_executor.cpp src/mock_navigation.cpp)
+    target_link_libraries(foray_decision_skills PUBLIC foray_decision_core ${FORAY_BTCPP_TARGET})
+    add_executable(foray_patrol_demo examples/patrol_demo.cpp)
+    target_link_libraries(foray_patrol_demo PRIVATE foray_decision_skills)
+    if(BUILD_TESTING)
+        add_executable(foray_patrol_test test/patrol_test.cpp)
+        target_link_libraries(foray_patrol_test PRIVATE foray_decision_skills)
+        add_test(NAME foray_patrol_test COMMAND foray_patrol_test
+            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/patrol.xml")
+    endif()
+    if(BUILD_TESTING)
+        add_executable(foray_all_skills_test test/all_skills_test.cpp)
+        target_link_libraries(foray_all_skills_test PRIVATE foray_decision_skills)
+        add_test(NAME foray_all_skills_test COMMAND foray_all_skills_test
+            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/patrol.xml")
+    endif()
+    install(TARGETS foray_decision_skills EXPORT foray_decision_targets
+        ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
+    install(TARGETS foray_patrol_demo RUNTIME DESTINATION lib/${PROJECT_NAME})
+endif()
+
+
+install(DIRECTORY behavior_trees/ DESTINATION share/${PROJECT_NAME}/behavior_trees)
 install(DIRECTORY include/ DESTINATION include)
 install(TARGETS foray_decision_core EXPORT foray_decision_targets
     ARCHIVE DESTINATION lib
@@ -43,6 +88,9 @@ install(EXPORT foray_decision_targets
 
 find_package(ament_cmake QUIET)
 if(ament_cmake_FOUND)
+    if(FORAY_BUILD_SKILLS)
+        ament_export_dependencies(Threads behaviortree_cpp)
+    endif()
     ament_export_include_directories(include)
     ament_export_targets(foray_decision_targets HAS_LIBRARY_TARGET)
     ament_package()

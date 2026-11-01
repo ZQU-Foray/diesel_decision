@@ -1,7 +1,7 @@
 #include "foray_decision/decision.hpp"
 
-#include <iostream>
 #include <cstring>
+#include <iostream>
 #include <stdexcept>
 
 using namespace foray_decision;
@@ -142,10 +142,12 @@ void test_reason_follows_winner()
     world.ammo = 20;
     DecisionConfig config;
     config.pursue_score = config.patrol_score;
-    expect_decision(world, Skill::Patrol, DecisionReason::DefaultPatrol, config);
+    expect_decision(world, Skill::Patrol, DecisionReason::DefaultPatrol,
+                    config);
     config.pursue_score = 0;
     config.patrol_score = 0;
-    expect_decision(world, Skill::Hold, DecisionReason::NoPositiveScore, config);
+    expect_decision(world, Skill::Hold, DecisionReason::NoPositiveScore,
+                    config);
 
     config = DecisionConfig{};
     world.ammo = config.low_ammo_count;
@@ -176,15 +178,20 @@ void test_gate_reason_precedence()
 
 void test_reason_names()
 {
-    const DecisionReason reasons[] = {
-        DecisionReason::Selected, DecisionReason::InvalidWorld,
-        DecisionReason::StaleWorld, DecisionReason::EmergencyStop,
-        DecisionReason::MaskedAction, DecisionReason::DefaultPatrol,
-        DecisionReason::ConfirmedEnemy, DecisionReason::LowAmmo,
-        DecisionReason::EmptyAmmo, DecisionReason::LowHp,
-        DecisionReason::NoPositiveScore, DecisionReason::RecoveringHp,
-        DecisionReason::NavigationUnavailable, DecisionReason::InvalidConfig
-    };
+    const DecisionReason reasons[] = {DecisionReason::Selected,
+                                      DecisionReason::InvalidWorld,
+                                      DecisionReason::StaleWorld,
+                                      DecisionReason::EmergencyStop,
+                                      DecisionReason::MaskedAction,
+                                      DecisionReason::DefaultPatrol,
+                                      DecisionReason::ConfirmedEnemy,
+                                      DecisionReason::LowAmmo,
+                                      DecisionReason::EmptyAmmo,
+                                      DecisionReason::LowHp,
+                                      DecisionReason::NoPositiveScore,
+                                      DecisionReason::RecoveringHp,
+                                      DecisionReason::NavigationUnavailable,
+                                      DecisionReason::InvalidConfig};
     for (const auto reason : reasons) {
         require(std::strcmp(decision_reason_name(reason), "Unknown") != 0,
                 "all declared reasons must have diagnostic text");
@@ -194,7 +201,7 @@ void test_reason_names()
             "unknown reason must have a diagnostic fallback");
 }
 
-}  // 匿名命名空间
+} // 匿名命名空间
 
 int main()
 {

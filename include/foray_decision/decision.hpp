@@ -7,8 +7,7 @@
 namespace foray_decision {
 
 // L5-b：计算当前可用技能集合。
-ActionMask compute_action_mask(const WorldSnapshot &world,
-                               std::uint64_t now_ms,
+ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
                                const DecisionConfig &config = {});
 
 // L5-a：在 mask 允许的范围内选择意图，不发送硬件指令。
@@ -19,9 +18,8 @@ Decision decide(const WorldSnapshot &world, const ActionMask &mask,
                 const DecisionConfig &config);
 
 // L5-c：意图离开模块前再次检查安全约束。
-Decision enforce_safety(const WorldSnapshot &world,
-                        const ActionMask &mask, const Decision &candidate,
-                        std::uint64_t now_ms,
+Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
+                        const Decision &candidate, std::uint64_t now_ms,
                         const DecisionConfig &config = {});
 
 // 无状态组合入口，供离线调用或未来的 ROS 2 适配器使用。
@@ -33,4 +31,4 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
 Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
                       DecisionState &state, const DecisionConfig &config = {});
 
-}  // 命名空间 foray_decision
+} // 命名空间 foray_decision

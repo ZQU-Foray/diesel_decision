@@ -28,36 +28,35 @@ Decision decide(const WorldSnapshot &world, const ActionMask &mask,
         int score = 0;
         DecisionReason reason = DecisionReason::NoPositiveScore;
         switch (skill) {
-            case Skill::Hold:
-                score = 0;
-                break;
-            case Skill::Patrol:
-                score = config.patrol_score;
-                reason = DecisionReason::DefaultPatrol;
-                break;
-            case Skill::Pursue:
-                reason = DecisionReason::ConfirmedEnemy;
-                score = world.enemy_visible && world.enemy_confirmed
-                            ? config.pursue_score
-                            : 0;
-                break;
-            case Skill::Resupply:
-                reason = world.ammo == 0 ? DecisionReason::EmptyAmmo
-                                         : DecisionReason::LowAmmo;
-                score = world.ammo == 0
-                            ? config.resupply_empty_score
-                            : (world.ammo <= config.low_ammo_count
-                                   ? config.resupply_low_ammo_score
-                                   : 0);
-                break;
-            case Skill::Retreat:
-                reason = DecisionReason::LowHp;
-                score = world.hp_ratio <= config.retreat_hp_ratio
-                            ? config.retreat_score
-                            : 0;
-                break;
-            case Skill::Count:
-                break;
+        case Skill::Hold:
+            score = 0;
+            break;
+        case Skill::Patrol:
+            score = config.patrol_score;
+            reason = DecisionReason::DefaultPatrol;
+            break;
+        case Skill::Pursue:
+            reason = DecisionReason::ConfirmedEnemy;
+            score = world.enemy_visible && world.enemy_confirmed
+                        ? config.pursue_score
+                        : 0;
+            break;
+        case Skill::Resupply:
+            reason = world.ammo == 0 ? DecisionReason::EmptyAmmo
+                                     : DecisionReason::LowAmmo;
+            score = world.ammo == 0 ? config.resupply_empty_score
+                                    : (world.ammo <= config.low_ammo_count
+                                           ? config.resupply_low_ammo_score
+                                           : 0);
+            break;
+        case Skill::Retreat:
+            reason = DecisionReason::LowHp;
+            score = world.hp_ratio <= config.retreat_hp_ratio
+                        ? config.retreat_score
+                        : 0;
+            break;
+        case Skill::Count:
+            break;
         }
 
         if (score > best_score) {
@@ -70,4 +69,4 @@ Decision decide(const WorldSnapshot &world, const ActionMask &mask,
     return {best, best_reason};
 }
 
-}  // 命名空间 foray_decision
+} // 命名空间 foray_decision

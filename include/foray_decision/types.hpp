@@ -1,8 +1,10 @@
 #pragma once
 
+#include "foray_decision/navigation.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace foray_decision {
 
@@ -18,14 +20,17 @@ enum class Skill : std::size_t {
 
 struct WorldSnapshot {
     bool valid = false;
-    std::uint64_t timestamp_ms = 0;  // 单调时钟时间戳，单位毫秒。
-    double hp_ratio = 0.0;  // 剩余血量除以最大血量，取值范围为 [0, 1]。
+    std::uint64_t timestamp_ms = 0; // 单调时钟时间戳，单位毫秒。
+    double hp_ratio = 0.0; // 剩余血量除以最大血量，取值范围为 [0, 1]。
     int ammo = 0;
     bool navigation_available = false;
     bool supply_available = false;
     bool enemy_visible = false;
-    bool enemy_confirmed = false;  // 上游明确给出的敌我识别结果。
+    bool enemy_confirmed = false; // 上游明确给出的敌我识别结果。
     bool emergency_stop = false;
+    bool supply_complete = false; // 上游明确确认补给完成，不能由到达位置推断。
+    std::optional<NavigationGoal> target_goal;
+    std::uint64_t target_timestamp_ms = 0; // 与本机 now_ms 同域的目标接收时间。
 };
 
 struct ActionMask {
@@ -60,27 +65,50 @@ enum class DecisionReason {
     NoPositiveScore,
     RecoveringHp,
     NavigationUnavailable,
-    InvalidConfig
+    InvalidConfig,
+    AwaitingSupply,
+    RecoveryCooldown,
+    RecoveryExhausted
 };
 
 /// 将原因转为稳定诊断文本；未知枚举值返回 Unknown。
 constexpr const char *decision_reason_name(DecisionReason reason)
 {
     switch (reason) {
-        case DecisionReason::Selected: return "Selected";
-        case DecisionReason::InvalidWorld: return "InvalidWorld";
-        case DecisionReason::StaleWorld: return "StaleWorld";
-        case DecisionReason::EmergencyStop: return "EmergencyStop";
-        case DecisionReason::MaskedAction: return "MaskedAction";
-        case DecisionReason::DefaultPatrol: return "DefaultPatrol";
-        case DecisionReason::ConfirmedEnemy: return "ConfirmedEnemy";
-        case DecisionReason::LowAmmo: return "LowAmmo";
-        case DecisionReason::EmptyAmmo: return "EmptyAmmo";
-        case DecisionReason::LowHp: return "LowHp";
-        case DecisionReason::NoPositiveScore: return "NoPositiveScore";
-        case DecisionReason::RecoveringHp: return "RecoveringHp";
-        case DecisionReason::NavigationUnavailable: return "NavigationUnavailable";
-        case DecisionReason::InvalidConfig: return "InvalidConfig";
+    case DecisionReason::Selected:
+        return "Selected";
+    case DecisionReason::InvalidWorld:
+        return "InvalidWorld";
+    case DecisionReason::StaleWorld:
+        return "StaleWorld";
+    case DecisionReason::EmergencyStop:
+        return "EmergencyStop";
+    case DecisionReason::MaskedAction:
+        return "MaskedAction";
+    case DecisionReason::DefaultPatrol:
+        return "DefaultPatrol";
+    case DecisionReason::ConfirmedEnemy:
+        return "ConfirmedEnemy";
+    case DecisionReason::LowAmmo:
+        return "LowAmmo";
+    case DecisionReason::EmptyAmmo:
+        return "EmptyAmmo";
+    case DecisionReason::LowHp:
+        return "LowHp";
+    case DecisionReason::NoPositiveScore:
+        return "NoPositiveScore";
+    case DecisionReason::RecoveringHp:
+        return "RecoveringHp";
+    case DecisionReason::NavigationUnavailable:
+        return "NavigationUnavailable";
+    case DecisionReason::InvalidConfig:
+        return "InvalidConfig";
+    case DecisionReason::AwaitingSupply:
+        return "AwaitingSupply";
+    case DecisionReason::RecoveryCooldown:
+        return "RecoveryCooldown";
+    case DecisionReason::RecoveryExhausted:
+        return "RecoveryExhausted";
     }
     return "Unknown";
 }
@@ -100,12 +128,13 @@ struct DecisionConfig {
     int resupply_low_ammo_score = 40;
     int resupply_empty_score = 70;
     int retreat_score = 100;
-    double retreat_exit_hp_ratio = 0.50;  // 演示退出阈值，必须高于进入阈值。
+    double retreat_exit_hp_ratio = 0.50; // 演示退出阈值，必须高于进入阈值。
 };
 
 /// 每台机器人单独持有，由同一调用线程维护；新会话可重新构造以重置。
 struct DecisionState {
     bool retreat_active = false;
+    bool resupply_active = false; // 补给到达不算完成，保持至确认或补给不可用。
 };
 
-}  // 命名空间 foray_decision
+} // 命名空间 foray_decision

@@ -30,19 +30,34 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
     }
 
     if (!state.retreat_active) {
-        return run_decision(world, now_ms, config);
+        if (state.resupply_active &&
+            ((!world.supply_available) ||
+             (world.supply_complete && world.ammo > config.low_ammo_count))) {
+            state.resupply_active = false;
+        }
+        if (state.resupply_active) {
+            const Decision candidate =
+                mask.allows(Skill::Resupply)
+                    ? Decision{Skill::Resupply, DecisionReason::AwaitingSupply}
+                    : Decision{Skill::Hold,
+                               DecisionReason::NavigationUnavailable};
+            return enforce_safety(world, mask, candidate, now_ms, config);
+        }
+        const auto candidate = run_decision(world, now_ms, config);
+        state.resupply_active = candidate.skill == Skill::Resupply;
+        return candidate;
     }
     if (!mask.allows(Skill::Retreat)) {
         // 无法导航时先保持，恢复导航后仍需继续完成血量恢复。
         return {Skill::Hold, DecisionReason::NavigationUnavailable};
     }
 
-    const Decision candidate{
-        Skill::Retreat, world.hp_ratio <= config.retreat_hp_ratio
-                           ? DecisionReason::LowHp
-                           : DecisionReason::RecoveringHp};
+    const Decision candidate{Skill::Retreat,
+                             world.hp_ratio <= config.retreat_hp_ratio
+                                 ? DecisionReason::LowHp
+                                 : DecisionReason::RecoveringHp};
     // 撤退锁定期间不参与普通评分，但最终输出仍须经过安全门。
     return enforce_safety(world, mask, candidate, now_ms, config);
 }
 
-}  // 命名空间 foray_decision
+} // 命名空间 foray_decision

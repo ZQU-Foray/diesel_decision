@@ -4,31 +4,29 @@
 
 namespace foray_decision {
 
-ActionMask compute_action_mask(const WorldSnapshot &world,
-                               std::uint64_t now_ms,
+ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
                                const DecisionConfig &config)
 {
     ActionMask mask;
     mask.set(Skill::Hold, true);
 
-    const bool usable = world.valid && !world.emergency_stop &&
-                        std::isfinite(world.hp_ratio) &&
-                        world.hp_ratio >= 0.0 && world.hp_ratio <= 1.0 &&
-                        world.ammo >= 0 && now_ms >= world.timestamp_ms &&
-                        now_ms - world.timestamp_ms <= config.max_snapshot_age_ms;
+    const bool usable =
+        world.valid && !world.emergency_stop && std::isfinite(world.hp_ratio) &&
+        world.hp_ratio >= 0.0 && world.hp_ratio <= 1.0 && world.ammo >= 0 &&
+        now_ms >= world.timestamp_ms &&
+        now_ms - world.timestamp_ms <= config.max_snapshot_age_ms;
     if (!usable) {
         return mask;
     }
 
     mask.set(Skill::Patrol, world.navigation_available);
-    mask.set(Skill::Pursue,
-             world.navigation_available && world.enemy_visible &&
-                 world.enemy_confirmed && world.ammo > 0 &&
-                 world.hp_ratio > config.retreat_hp_ratio);
+    mask.set(Skill::Pursue, world.navigation_available && world.enemy_visible &&
+                                world.enemy_confirmed && world.ammo > 0 &&
+                                world.hp_ratio > config.retreat_hp_ratio);
     mask.set(Skill::Resupply,
              world.navigation_available && world.supply_available);
     mask.set(Skill::Retreat, world.navigation_available);
     return mask;
 }
 
-}  // 命名空间 foray_decision
+} // 命名空间 foray_decision
