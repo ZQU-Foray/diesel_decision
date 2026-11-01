@@ -1,0 +1,20 @@
+foray_decision_node:
+  ros__parameters:
+    backend: mock
+    tick_period_ms: 50
+    max_state_age_ms: 250
+    retreat_enter_hp_ratio: 0.30
+    retreat_exit_hp_ratio: 0.50
+    low_ammo_count: 5
+    goal_frame: map
+    # 以下位置仅为模拟输入，单位米和弧度，不能直接使用于赛场。
+    patrol_points: [1.0, 0.0, 0.0, 2.0, 1.0, 0.0]
+    retreat_point: [0.0, 0.0, 0.0]
+    supply_point: [0.0, 1.0, 0.0]
+    navigation_timeout_ms: 5000
+    cancel_timeout_ms: 1000
+    recovery_timeout_ms: 30000
+    pursuit_replan_distance_m: 0.5
+    # 原型值：树级失败后冷却两秒，最多额外执行两轮，非赛季规则。
+    failure_max_retries: 2
+    failure_cooldown_ms: 2000

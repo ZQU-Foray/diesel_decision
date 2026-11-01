@@ -1,0 +1,18 @@
+# 本仓原型接口，正式跨仓契约待 foray_interfaces 对齐。
+std_msgs/Header header
+bool valid
+float64 hp_ratio
+int32 ammo
+bool navigation_available
+bool supply_available
+bool supply_complete
+bool enemy_visible
+bool enemy_confirmed
+bool emergency_stop
+# 目标位置单位为米，yaw 为弧度，目标具有独立 ROS 时间戳。
+bool target_valid
+builtin_interfaces/Time target_stamp
+string target_frame
+float64 target_x
+float64 target_y
+float64 target_yaw

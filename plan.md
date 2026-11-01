@@ -34,9 +34,33 @@ WSL 未安装发行版；随后用户已在 Ubuntu VMware 完成原因版本的�
 - [x] 增加调用者持有的 DecisionState 和有状态入口，旧入口行为保持
 - [x] 增加连续血量 demo 与独立场景测试，所有代码注释改为中文
 - [x] 五个核心源文件、两个 demo 和两个测试通过 ARM GCC C++17 语法检查，无警告诊断
-- [ ] 在 Ubuntu 编译运行新增滞回测试（预期 CTest 2/2）
+- [x] Ubuntu P2 截图中滞回测试通过，连同决策与巡逻测试共 3/3
 
-本轮仍在原功能分支工作区迭代；未提交未推送，不能视为已保存的 Git 版本。
+P0/P1 已保存到本地提交 `9737f92`，作者 YL808925，未推送。
+
+## P2 巡逻技能树与调度（2026-10-31）
+
+- [x] README 明确巡逻、异步取消、失败锁存与未实现技能的边界
+- [x] 定义非阻塞导航后端与可注入反馈的 MockNavigation
+- [x] 实现 BehaviorTree.CPP 4 XML 与节点、技能调度器
+- [x] 增加巡逻循环、有限重试、超时取消、急停和不支持技能测试
+- [x] Windows 便携 Zig/Clang + BT.CPP 4.6.2 完整构建，CTest 三程序全部通过
+- [x] 按仓库 .clang-format 统一 C++ 排版，clang-format 18 检查通过
+- [x] 用户 Ubuntu Jazzy BT.CPP 4.10.0 配置修复后 CTest 3/3（对话截图）
+
+Ubuntu 配置反馈：已找到 BT.CPP 4.10.0，但硬编码的 BT::behaviortree_cpp 不存在。
+已改为检测 ROS 命名空间、独立安装命名空间和无命名空间目标，打印实际选项。
+根因是安装导出目标差异，不能把本机独立构建的别名当作 ROS 的导出契约。
+修复验证：独立目标配置重新构建后 3/3 测试通过；仅含 ROS 命名空间目标的本机
+夹具配置和链接成功，巡逻测试通过，另两项在该临时路径被系统阻止启动。
+夹具使用 4.6.2 库，只验证目标名称分支，不代替用户 Ubuntu 4.10.0 的实际构建。
+
+技能树构建为可选开关，默认关闭，现有离线核心继续独立构建。
+本轮暂不实现 Nav2 适配器及 Retreat/Pursue/Resupply 技能，不假报执行成功。
+P1 滞回已在本机原生运行通过，不再只有语法验证；Ubuntu 确认仍待补充。
+本机临时第三方依赖补了 minitrace 静态安装导出以支持 Windows 工具链，
+没有修改行为树运行代码。巡逻 demo 被 Windows 应用控制策略阻止启动，未绕过；
+执行逻辑已由 patrol_test 覆盖，Ubuntu demo 待验证。
 
 当前正式源码：`D:\ZQU-Foray\foray_decision`，后续在此目录持续迭代。
 Ubuntu 源码：`/mnt/hgfs/ZQU-Foray/foray_decision`。
@@ -48,7 +72,35 @@ Ubuntu 源码：`/mnt/hgfs/ZQU-Foray/foray_decision`。
 本版只覆盖算法原型。原任务列表中的 3v3 哨兵技能、完整安全门、区域矩阵、
 轻量仿真仍未完成，不能因为原型存在而勾选整项。
 
-## 任务列表
+## P3 五技能与 ROS 原型（2026-11-01）
+
+- [x] 新增 Hold/Retreat/Resupply/Pursue XML，保留 Patrol
+- [x] 配置撤退/补给点、等待确认与超时、追击目标有效性与取消后重规划
+- [x] 有状态决策保持补给意图，低血量撤退优先，完成反馈解除保持
+- [x] 增加本仓 PrototypeWorld/PrototypeDecision 消息、C++ ROS 节点
+- [x] 增加 YAML、launch、模拟发布器和 ROS 话题冒烟测试
+- [x] Windows 原生四组离线 CTest 全通过；Python ruff/black 与 C++ 格式检查通过
+- [x] Ubuntu 编译 FORAY_BUILD_ROS=ON，四组 CTest 通过，ROS 冒烟测试 OK（2026-11-01 用户截图）
+
+ROS 环境位于用户 Ubuntu 虚拟机，用户已完成 ROS 节点编译和通信冒烟测试；
+四组离线 CTest 与独立 ROS 冒烟测试均通过，两者的验证范围不同。
+新增 ros-runtime.yml 用于后续 PR/手动构建验证，尚未推送或执行。
+P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建安装。
+本轮未接平台 RoboLink、正式 foray_interfaces 或真实 Nav2，不驱动硬件。
+
+## P4 有限失败恢复（2026-11-01）
+
+- [x] README 明确恢复预算、取消屏障、会话重置与诊断消息变更
+- [x] 新增独立 FailureRecovery，接入 ROS 运行层的执行反馈
+- [x] 新增树级失败去重、冷却边界、预算耗尽、技能隔离与真实执行器闭环测试
+- [x] 整理 integration.md 对接讨论清单，不冻结外部契约
+- [x] Windows 原生五组 CTest 全通过，新增测试覆盖实际技能树与取消超时后恢复
+- [x] Ubuntu p4 五组 CTest 通过（0.11 s），ROS 冒烟测试 OK（1.400 s），2026-11-01 用户截图确认
+
+预算耗尽仅保持并提供诊断，当前无在线恢复服务；ROS 节点重启会开启新会话。
+真实换路、换点、平台桥接与 Nav2 适配不属于本轮实现。
+
+## 原有长期任务
 
 - [ ] 定义 `WorldSnapshot` / `ActionMask` / `Decision`（对齐 `foray_interfaces`）
 - [ ] 实现 L5-b 技能层与 mask 计算函数（含 3v3 哨兵 4–5 态技能）
@@ -59,14 +111,15 @@ Ubuntu 源码：`/mnt/hgfs/ZQU-Foray/foray_decision`。
 
 ## 当前 Agent State
 
-P1_HYSTERESIS_IMPLEMENTED_PENDING_RUNTIME_TEST
+P4_OFFLINE_AND_ROS_SMOKE_TESTS_PASSED
 
 ## Before Snapshot
 
 历史基线 commit hash: 300b886（恢复前记录）
 当前分支: feat/offline-decision-reasons（从 origin/dev 创建）
-Git 状态: 正式仓库已重新克隆，P0/P1 已迁入工作区，尚未暂存、提交或推送。
-modified files: 原因枚举、战术层、demo、测试与相关文档
+Git 状态: P0/P1 已本地提交 9737f92；本轮将已验证的 P2/P3/P4 分为技能、恢复、ROS 运行层三个本地提交保存，未推送。
+技能提交: 06a3add；恢复提交: 55242cd；ROS 与配套文档提交以 git log 为准。
+验证基线: Ubuntu p4 五组 CTest 和 ROS 冒烟测试通过；本轮仅整理提交，不改动运行逻辑。
 risk level:    L1
 
 ## 模糊点与待确认项

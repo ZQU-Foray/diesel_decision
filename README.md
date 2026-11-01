@@ -75,7 +75,9 @@ Decision result = run_decision(world, now_ms, state);
 ```
 
 决策原因版本已在用户 Ubuntu 上通过 CTest 1/1 和九场景演示。
-本轮滞回版本通过 ARM GCC 的 C++17 语法检查，新增运行测试待 Ubuntu 验证。
+滞回版本先通过 ARM GCC 的 C++17 语法检查；2026-10-31 又在 Windows 原生
+完成构建与运行验证，核心和滞回测试 2/2 通过，连续血量演示符合预期。
+Ubuntu 的滞回运行验证仍待用户确认。
 重新构建后 CTest 应有两个测试程序；使用 `foray_hysteresis_demo` 查看跨周期行为。
 
 已验证的 P0 基线：用户在 Ubuntu 上完成编译，CTest 1/1 通过，五个 demo 场景正常。
@@ -87,6 +89,137 @@ P1 使用 `/home/yilon/foray_build/p1`；首次迁移需 `cmake --fresh` 重新�
 版本通过 Git 分支和提交管理，构建目录不保存源码历史。
 
 ## 快速开始
+
+### P4：有限失败恢复与对接准备
+
+运行层按“战术选择 → FailureRecovery 过滤 → 技能执行 → 执行反馈”闭环运行。
+单台机器人持有独立恢复对象，整棵技能树失败才消耗一轮预算；重复 Failed 不重复计数。
+默认首次失败后最多额外执行两轮，每轮冷却 2000 ms，均为演示配置。
+每轮导航节点内部仍最多尝试三次，不能把两层重试误认为总共两次导航请求。
+恢复层先派发 Hold，必须收到执行器的 Hold/Idle，再经过冷却才允许重试；
+取消超时不视为旧任务已经停止，不得重发新目标或持续扣减预算。
+预算按技能在本会话累计，成功、急停或切换意图不清零；耗尽后该技能持续 Hold，
+新会话重建恢复对象才重置，当前 ROS 原型通过重启节点开始新会话，无在线清除服务。
+撤退/补给锁定不被清除，因此失败不会使低血量机器人自动转去追击。
+其他技能仍可由战术层正常选择；本轮不实现自动跳点、换路线或备用补给点。
+
+参数为 failure_max_retries（非负）与 failure_cooldown_ms（正毫秒）。
+状态消息保留 skill/reason 原始战术选择；effective_skill 是执行器复核后的实际请求，
+新增 dispatch_reason 表示恢复层结果，skill_failures 表示当前战术技能的会话失败次数。
+RecoveryCooldown 表示等待停止确认或冷却，RecoveryExhausted 表示预算耗尽。
+安全检查仍在执行器每周期运行，恢复层不放宽急停、数据新鲜度与目标条件。
+ROS 原型消息有追加字段，更新后须重建并 source 新安装环境，所有使用者同步更新。
+对接讨论清单见 [integration.md](integration.md)，其中待确认项不是正式跨仓契约。
+
+Windows 原生五组 CTest 已全部通过，含实际技能树拒绝后的恢复和取消确认延迟场景。
+2026-11-01 用户在 Ubuntu 的 p4 构建目录执行 CTest 五组全部通过（0.11 s），
+ROS 冒烟测试返回 OK（1.400 s，对话截图确认）。冒烟测试验证原型通信与正常/异常
+状态切换，故障重试与取消延迟由离线测试覆盖；尚未验证真实导航或电控。
+建议使用 ~/foray_build/p4 的独立 build/install/log，构建参数沿用下面 P3 命令，
+将路径中的 p3 改为 p4；CTest 预期五组，重新 source p4/install/setup.bash 后运行冒烟测试。
+
+### P3 五技能与 ROS 运行层（原型）
+
+本轮扩展现有五种技能，不新增开火能力。Hold 等待旧导航终止后保持；Patrol 循环巡逻；
+Retreat 前往配置撤退点并等待血量恢复；Resupply 前往补给点并等待明确补给完成信号
+及弹药恢复；Pursue 导航到已确认敌人的新鲜地图位置，不等于自动瞄准或开火。
+追击目标移动超过配置距离时取消旧目标，确认后再规划；目标失效或过期立即停止追击。
+除巡逻外，技能成功后保持完成态，不对同一意图重复发目标；失败仍需切换意图后重试。
+补给与恢复等待均有超时。进入/退出血量阈值及所有点位均为演示配置。
+
+新增 `FORAY_BUILD_ROS=ON`，自动启用技能层。ROS 节点使用 MockNavigation，
+仅验证 ROS 数据闭环，不连接电控、Nav2 或真实机器人。正式 foray_interfaces 契约未齐备，
+本仓局部定义 `PrototypeWorld` 和 `PrototypeDecision` 消息，只用于原型，不宣称正式跨仓 API。
+状态输入 `/decision/prototype_world`，输出 `/decision/prototype_status`；输入带源时间戳，
+节点同时检查 ROS 源时间年龄与本机单调时钟接收年龄，陈旧/未来/非法消息不能刷新有效状态。
+追击位置有独立时间戳；急停消息即使过期也会使节点保持，后续须收到有效解除消息。
+使用单线程 executor 与单调壁钟定时器，不混用 ROS 时间与核心毫秒时间。
+参数在启动时加载，变更后重启；不承诺运行时热更新。
+
+新增参数 YAML、launch、模拟状态发布器、ROS 冒烟测试和五技能离线测试。
+2026-11-01 用户在 Ubuntu ROS Jazzy 完成 ROS 版构建安装，四组离线 CTest
+全部通过，ros_runtime_test.py 返回 OK（对话截图验证）。这验证了原型话题链路，
+不代表真实导航、电控或完整比赛策略已经验收。
+
+有状态入口还会保持补给意图，直到收到补给完成且弹药充足的有效状态；
+急停/断流保留该记忆，低血量撤退优先，补给不可用时解除补给保持。
+P3 相比原型新增了追击位置与独立时间戳、补给完成反馈；它们仍是内部类型。
+
+Ubuntu 首次构建运行（构建、安装、日志均放本地 p3 目录，不使用 symlink-install）：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon --log-base ~/foray_build/p3/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p3/build --install-base ~/foray_build/p3/install --cmake-args -DFORAY_BUILD_ROS=ON
+source ~/foray_build/p3/install/setup.bash
+ctest --test-dir ~/foray_build/p3/build/foray_decision --output-on-failure
+ros2 launch foray_decision decision.launch.py mock_inputs:=true
+```
+
+另一个终端 source 相同 ROS 与 install 环境，再运行：
+
+```bash
+ros2 topic echo /decision/prototype_status
+```
+
+单独验证真实 ROS 通信（不要同时运行上述 demo 节点；测试会自启节点）：
+
+```bash
+python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/ros_runtime_test.py
+```
+
+预期离线 CTest 有四个测试程序；ROS 冒烟测试独立运行，检查启动缺数据、五种意图、
+急停、源数据过期和发布断流，不把它算作已通过的离线测试。
+参数位于 config/decision.yaml；话题可通过 ROS remap 修改。后端只接受 mock 参数值，
+真实 Nav2、MCU/RoboLink 以及正式消息接入仍未实现，不应把本原型用于驱动实车。
+
+### P2 离线技能执行原型（历史里程碑，当前功能以 P3 为准）
+
+本轮增加可选的 BehaviorTree.CPP 4 技能层（`FORAY_BUILD_SKILLS=ON`），
+默认关闭以保留纯 C++17 决策核心的独立构建。依赖由环境安装，不自动下载。
+实现 `Patrol`：检查导航、选择配置巡逻点、导航、到达后推进下一点。
+XML 使用有限次数重试；导航超时必须先取消并等待终态，才允许重试。
+巡逻命令持续存在时不会重复发送运行中的目标；一轮成功后再前往下一点。
+失败会锁存，必须切换到 Hold 或其他意图后再请求 Patrol 才重新启动。
+
+技能调度器每周期复用基础安全门检查输入意图；急停、断流和导航失效触发停止。
+切换意图时先 halt 行为树并请求异步取消，确认旧目标结束前禁止新目标。
+取消等待超时后报告失败，仍不允许启动新目标；后端最终确认停止后才能释放占用。
+本轮只实现 Patrol，Retreat/Pursue/Resupply 在旧目标停止后报告 Unsupported。
+因此它仍不具备完整比赛执行能力；Hold 表示不启动新目标，取消未确认时不能声称已停止。
+`NavigationBackend` 是单机器人独占的非阻塞接口，适配器须只返回当前目标的状态，
+未来 Nav2 适配时须使用 goal handle/UUID 隔离迟到反馈。所有调用由同一线程执行。
+本轮使用 `MockNavigation` 注入成功、失败、拒绝、永不完成和取消延迟，不连接硬件。
+导航点显式包含 frame_id、米制 x/y 和弧度 yaw；演示点不代表赛场坐标。
+巡逻点、导航超时和取消超时由构造参数配置；使用传入单调时钟，不在 tick 内休眠。
+XML 文件路径由命令行或调用者传入；部署时安装在 share/foray_decision/behavior_trees。
+
+在已安装 BehaviorTree.CPP 4 的 Ubuntu ROS 环境中：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+cmake -S /mnt/hgfs/ZQU-Foray/foray_decision -B ~/foray_build/p2 -DFORAY_BUILD_SKILLS=ON
+cmake --build ~/foray_build/p2 -j2
+ctest --test-dir ~/foray_build/p2 --output-on-failure
+~/foray_build/p2/foray_patrol_demo /mnt/hgfs/ZQU-Foray/foray_decision/behavior_trees/patrol.xml
+```
+
+若配置报告找不到 behaviortree_cpp，可安装 `sudo apt install ros-jazzy-behaviortree-cpp`
+后重新 source ROS 环境。启用技能层时预期注册三个 CTest 测试程序。
+已知安装差异：ROS/ament 通常导出 `behaviortree_cpp::behaviortree_cpp`，
+独立安装导出 `BT::behaviortree_cpp`；构建配置自动探测实际存在的目标并打印选择结果。
+若包已找到但目标缺失，不应通过反复安装依赖处理，应核对包的导出目标。
+新增 skills.yml 在 PR 或手动触发时验证完整技能构建，尚未在远端执行。
+
+2026-10-31 本机验证：Windows 便携 Zig 0.13.0（Clang 18）配合
+BehaviorTree.CPP 4.6.2 完成技能版本构建，CTest 三个程序全部通过。
+临时第三方依赖的静态安装导出包含 minitrace 修正，仅用于 Windows 本机验证，
+没有纳入本仓或修改行为树运行代码；Ubuntu 使用 ROS 已发布的依赖包。
+巡逻 demo 可编译，但 Windows 应用控制策略阻止其启动；未绕过该限制。
+技能执行已由测试运行覆盖，Ubuntu demo 及 ROS Jazzy 构建仍待实际确认。
+
+RL 后续只替换战术意图选择器；执行器继续消费相同 Decision，不引入训练依赖。
+撤退滞回当前由有状态决策入口管理；RL 接入前还需把锁定状态纳入观测与同源 mask，
+本轮没有宣称完成训练与部署一致性。执行器与战术入口应使用同一套 DecisionConfig。
 
 > 下列运行方式属于未来的完整装配；P0 可先按上面的离线测试流程验证。
 

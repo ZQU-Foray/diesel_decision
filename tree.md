@@ -13,29 +13,55 @@
 ├── .foray-layer             所属层与依赖边界（CI 校验）
 ├── .gitignore
 ├── .clang-format           C++ 格式约定（4 空格）
-├── CMakeLists.txt          离线 C++ 构建、测试与可选 ament 包导出
+├── CMakeLists.txt          离线构建、可选技能层、BT 导出目标探测与 ament 导出
 ├── package.xml             ROS 2/colcon 包元数据（维护者与许可待确认）
+├── msg/                    本仓局部 PrototypeWorld/PrototypeDecision 消息
+├── config/decision.yaml    模拟运行参数与地图点位
+├── launch/decision.launch.py ROS 原型装配，可选模拟状态输入
+├── scripts/mock_world.py   循环演示五种意图的 ROS 状态发布器
 ├── include/foray_decision/
 │   ├── types.hpp           内部原型状态、mask、意图、原因文本与参数
-│   └── decision.hpp        三层函数与组合入口声明
+│   ├── decision.hpp        三层函数与组合入口声明
+│   ├── navigation.hpp      非阻塞导航契约与坐标单位
+│   ├── mock_navigation.hpp 模拟导航反馈接口
+│   └── skill_executor.hpp  技能生命周期与执行报告
+├── behavior_trees/
+│   ├── patrol.xml          巡逻流程与有限重试
+│   ├── retreat.xml         前往撤退点并等待恢复
+│   ├── resupply.xml        前往补给点并等待补给确认
+│   ├── pursue.xml          前往新鲜地图目标，不包含开火
+│   └── hold.xml            旧任务停止后的保持
 ├── src/
 │   ├── skill_layer.cpp     L5-b：动作前置条件与 mask
 │   ├── tactical_layer.cpp  L5-a：规则效用打分与获胜原因
 │   ├── safety_gate.cpp     L5-c：基础安全复核
 │   ├── decision_engine.cpp 无状态三层调用顺序
-│   └── hysteresis.cpp      有状态撤退滞回与异常保护
+│   ├── hysteresis.cpp      有状态撤退滞回与异常保护
+│   ├── mock_navigation.cpp 可控时延、失败与取消反馈
+│   ├── skill_executor.cpp  行为树节点与单机器人调度
+│   └── ros/decision_node.cpp 单线程 ROS 状态接入与模拟执行运行层
 ├── examples/
 │   ├── decision_demo.cpp   九个输入场景的意图与原因输出示例
-│   └── hysteresis_demo.cpp 连续血量变化的撤退锁定演示
+│   ├── hysteresis_demo.cpp 连续血量变化的撤退锁定演示
+│   └── patrol_demo.cpp     从巡逻到低血量取消的模拟演示
 ├── test/
 │   ├── decision_test.cpp   独立场景测试，含原因一致性与安全门覆盖
-│   └── hysteresis_test.cpp 滞回边界、异常中断、配置与状态隔离测试
+│   ├── hysteresis_test.cpp 滞回边界、异常中断、配置与状态隔离测试
+│   ├── patrol_test.cpp     导航反馈、有限重试、取消与调度测试
+│   ├── all_skills_test.cpp 五技能、目标失效、补给保持与恢复测试
+│   └── ros_runtime_test.py Ubuntu 安装环境中的 ROS 消息链路测试
 └── .github/
     └── workflows/
-        └── ci.yml           复制自组织 CI 模板
+        ├── ci.yml           复制自组织 CI 模板
+        ├── skills.yml       启用行为树的 ROS Jazzy 全量离线测试
+        └── ros-runtime.yml 原型消息生成、ROS 构建与通信测试
 ```
 
-> P0 为离线原型，尚无 ROS 2 节点、话题和实车执行适配器。
+> P3 提供可选 ROS 原型节点；尚无真实 Nav2 或 MCU 执行适配器。
+
+P4 新增：`include/foray_decision/failure_recovery.hpp` 与 `src/failure_recovery.cpp`
+负责按技能累计失败预算、Hold 确认与冷却；`test/failure_recovery_test.cpp`
+验证执行闭环与取消屏障；`integration.md` 保存跨仓对接讨论清单。
 
 ## 记录约束
 

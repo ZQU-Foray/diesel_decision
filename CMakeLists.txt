@@ -2,6 +2,20 @@ cmake_minimum_required(VERSION 3.16)
 project(foray_decision VERSION 0.1.0 LANGUAGES CXX)
 
 option(FORAY_BUILD_SKILLS "Build BehaviorTree.CPP patrol execution prototype" OFF)
+option(FORAY_BUILD_ROS "Build prototype ROS runtime and local messages" OFF)
+if(FORAY_BUILD_ROS)
+    set(FORAY_BUILD_SKILLS ON)
+    enable_language(C)
+    find_package(ament_cmake REQUIRED)
+    find_package(rclcpp REQUIRED)
+    find_package(ament_index_cpp REQUIRED)
+    find_package(rosidl_default_generators REQUIRED)
+    find_package(std_msgs REQUIRED)
+    find_package(builtin_interfaces REQUIRED)
+    rosidl_generate_interfaces(${PROJECT_NAME}
+        "msg/PrototypeWorld.msg" "msg/PrototypeDecision.msg"
+        DEPENDENCIES std_msgs builtin_interfaces)
+endif()
 
 add_library(foray_decision_core
     src/decision_engine.cpp
@@ -77,6 +91,17 @@ if(FORAY_BUILD_SKILLS)
     install(TARGETS foray_patrol_demo RUNTIME DESTINATION lib/${PROJECT_NAME})
 endif()
 
+if(FORAY_BUILD_ROS)
+    add_executable(foray_decision_node src/ros/decision_node.cpp)
+    target_link_libraries(foray_decision_node PRIVATE foray_decision_skills)
+    ament_target_dependencies(foray_decision_node PUBLIC rclcpp ament_index_cpp)
+    rosidl_get_typesupport_target(foray_typesupport ${PROJECT_NAME} "rosidl_typesupport_cpp")
+    target_link_libraries(foray_decision_node PRIVATE ${foray_typesupport})
+    install(TARGETS foray_decision_node RUNTIME DESTINATION lib/${PROJECT_NAME})
+    install(PROGRAMS scripts/mock_world.py DESTINATION lib/${PROJECT_NAME} RENAME foray_mock_world)
+    install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
+    ament_export_dependencies(rosidl_default_runtime)
+endif()
 
 install(DIRECTORY behavior_trees/ DESTINATION share/${PROJECT_NAME}/behavior_trees)
 install(DIRECTORY include/ DESTINATION include)
