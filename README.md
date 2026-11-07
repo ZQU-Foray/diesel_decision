@@ -132,7 +132,7 @@ P1 使用 `/home/yilon/foray_build/p1`；首次迁移需 `cmake --fresh` 重新�
 `OpeningCapture`。低血量撤退、安全急停、导航不可用、阵亡与虚弱仍可中断它；
 普通追击和补给不能抢占开局任务。导航依次前往 `opening_route` 的三个地图位姿：
 隧道入口、隧道出口、主控制区占领点。到达占领点后持续等待独立的
-`main_zone_captured` 反馈；仅到达不能判定占领成功。反馈成立后，本局开局任务
+`main_zone_captured` 己方占领反馈；仅到达不能判定占领成功。反馈成立后，本局开局任务
 置为完成并交还原有通用策略；新一局进入非 Running 阶段时清除此标志。
 被中断后重新从入口开始。导航失败或占领反馈超时交由现有 FailureRecovery
 按冷却与预算重试，耗尽则 Hold。未配置真实点位前 `opening_enabled` 默认关闭。

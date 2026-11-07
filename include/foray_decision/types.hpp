@@ -48,7 +48,7 @@ struct WorldSnapshot {
     bool enemy_confirmed = false; // 上游明确给出的敌我识别结果。
     bool emergency_stop = false;
     bool supply_complete = false; // 上游明确确认补给完成，不能由到达位置推断。
-    bool main_zone_captured = false; // 独立占领反馈；导航到达不能代替。
+    bool main_zone_captured = false; // 己方主控制区占领反馈；导航到达不能代替。
     std::optional<NavigationGoal> target_goal;
     std::uint64_t target_timestamp_ms = 0; // 与本机 now_ms 同域的目标接收时间。
 };
