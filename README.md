@@ -40,7 +40,7 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 路线需要表达入口/出口与通行走廊约束，只发最终占领点不能保证规划器经过隧道。
 导航到达不能代替交互卡激活及占领反馈；定位/导航异常、急停、死亡或虚弱需优先处理。
 穿越过程是否允许普通目标触发追击、受阻时等候还是改道、占领后留守还是巡逻，尚未确定。
-本轮仅记录任务，未实现对应状态机或修改 P4 运行逻辑。
+P6 已实现可选的开局任务原型；下文说明其开关、边界和验证范围。
 
 ## P0 离线演示版（2026-10-28）
 
@@ -126,6 +126,37 @@ P1 使用 `/home/yilon/foray_build/p1`；首次迁移需 `cmake --fresh` 重新�
 
 ## 快速开始
 
+### P6：隧道开局与主控制区占领原型
+
+启用 `opening_enabled` 后，`Running + Alive` 的有效快照优先选择
+`OpeningCapture`。低血量撤退、安全急停、导航不可用、阵亡与虚弱仍可中断它；
+普通追击和补给不能抢占开局任务。导航依次前往 `opening_route` 的三个地图位姿：
+隧道入口、隧道出口、主控制区占领点。到达占领点后持续等待独立的
+`main_zone_captured` 反馈；仅到达不能判定占领成功。反馈成立后，本局开局任务
+置为完成并交还原有通用策略；新一局进入非 Running 阶段时清除此标志。
+被中断后重新从入口开始。导航失败或占领反馈超时交由现有 FailureRecovery
+按冷却与预算重试，耗尽则 Hold。未配置真实点位前 `opening_enabled` 默认关闭。
+
+`config/decision.yaml` 中需将 `opening_route` 填为
+`[入口x, 入口y, 入口yaw, 出口x, 出口y, 出口yaw, 占领x, 占领y, 占领yaw]`，
+坐标为 `goal_frame` 坐标系下的米和弧度；三个位姿必须由地图标定确认。
+仅依次经过入口和出口**不能保证规划路径始终位于隧道走廊内**，还需要导航库提供
+走廊约束或验证实际路径。`main_zone_captured` 当前来自本仓原型 ROS 消息；正式
+裁判系统字段映射、时效校验和真实导航后端仍待联调。该原型不会向实车发送命令。
+
+Ubuntu 验证使用独立的 `~/foray_build/p6` 目录：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon --log-base ~/foray_build/p6/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p6/build --install-base ~/foray_build/p6/install --cmake-args -DFORAY_BUILD_ROS=ON
+ctest --test-dir ~/foray_build/p6/build/foray_decision --output-on-failure
+source ~/foray_build/p6/install/setup.bash
+python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/ros_runtime_test.py
+```
+
+预期 CTest 六组通过，ROS 冒烟测试返回 `OK`。离线开局测试覆盖路点顺序、
+占领反馈等待、超时和低血量中断；真实隧道轨迹与占领反馈需接入上下游后验证。
+
 ### P5：比赛与机器人生命周期安全门
 
 `WorldSnapshot` 新增内部原型 `MatchPhase` 与 `RobotLifeState`。两者默认 Unknown；
@@ -144,8 +175,8 @@ ROS `PrototypeWorld` 同步加入数值常量和两个字段；未知数值按 U
 业务消息或边界适配器 → 决策快照”，不是由决策器解析裁判底层帧。原型消息仍不是
 `foray_interfaces` 的正式契约，更新后必须重新构建并 source 安装环境。
 
-本机 ARM GCC 已对核心、生命周期测试与 demo 完成 C++17 严格语法检查；Windows
-当前没有可运行的本机 C++ 工具链，Ubuntu CTest 与 ROS 冒烟测试待按 P5 独立目录验证。
+本机 ARM GCC 已对核心、生命周期测试与 demo 完成 C++17 严格语法检查；
+2026-11-07 用户截图确认 Ubuntu p5 五组 CTest 全通过，ROS 冒烟测试返回 OK。
 
 ### P4：有限失败恢复与对接准备
 

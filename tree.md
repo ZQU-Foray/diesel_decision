@@ -30,6 +30,7 @@
 │   ├── retreat.xml         前往撤退点并等待恢复
 │   ├── resupply.xml        前往补给点并等待补给确认
 │   ├── pursue.xml          前往新鲜地图目标，不包含开火
+│   ├── opening_capture.xml 入口、出口、占领点与占领反馈等待
 │   └── hold.xml            旧任务停止后的保持
 ├── src/
 │   ├── skill_layer.cpp     L5-b：动作前置条件、生命周期权限与 mask
@@ -49,6 +50,7 @@
 │   ├── hysteresis_test.cpp 滞回边界、生命周期重置与状态隔离测试
 │   ├── patrol_test.cpp     导航反馈、有限重试、取消与调度测试
 │   ├── all_skills_test.cpp 五技能、目标失效、补给保持与恢复测试
+│   ├── opening_capture_test.cpp 开局优先级、路线、占领等待与中断测试
 │   └── ros_runtime_test.py Ubuntu 安装环境中的 ROS 消息链路测试
 └── .github/
     └── workflows/
@@ -65,6 +67,10 @@ P4 新增：`include/foray_decision/failure_recovery.hpp` 与 `src/failure_recov
 
 P5 未新增源文件：生命周期类型位于 `types.hpp`，PrototypeWorld 负责原型传输，
 `skill_layer.cpp` 与 `safety_gate.cpp` 分别执行 mask 和出口复核。
+
+P6 新增 `opening_capture.xml` 和独立测试；`types.hpp`、`hysteresis.cpp` 管理开局
+意图与单局完成标志，`skill_executor.cpp` 顺序执行三个地图路点并等待占领反馈。
+ROS 原型消息与 `config/decision.yaml` 增加占领字段和路线参数，默认不开启。
 
 ## 记录约束
 
