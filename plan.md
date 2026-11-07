@@ -138,19 +138,21 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 - [x] 行为树分段路点与占领反馈等待；导航失败复用原有恢复流程
 - [x] ROS 原型字段和默认关闭的参数入口
 - [x] 新增独立路点、占领反馈、超时和中断测试
-- [ ] Ubuntu p6 六组 CTest 与 ROS 冒烟测试
+- [x] Ubuntu 全新 p7 构建目录完成 P6 源码编译，CTest 6/6 通过（2026-11-07 用户截图）
+- [ ] P6 版本 ROS 冒烟测试（p7 安装环境）
 - [ ] 真机地图点位、走廊约束和裁判占领数据适配
 
 ## 当前 Agent State
 
-P6_IMPLEMENTED_AWAITING_UBUNTU_VALIDATION
+P6_OFFLINE_TESTS_PASSED_AWAITING_ROS_SMOKE
 
 ## Before Snapshot
 
 历史基线 commit hash: 300b886（恢复前记录）
 当前分支: feat/offline-decision-reasons（从 origin/dev 创建）
 P5 基线提交: ae2e2aa；Ubuntu p5 五组 CTest 和 ROS 冒烟测试通过（用户截图）。
-P6 功能提交: 15324fc；Ubuntu p6 尚未验证，不将离线语法检查等同运行测试。
+P6 功能提交: 15324fc；全新 p7 目录编译并通过 CTest 6/6。先前 p6 构建的技能测试异常，
+可能与旧环境或产物混用有关；未经定位，不记录为已确认根因。
 risk level:    L1
 
 ## 模糊点与待确认项

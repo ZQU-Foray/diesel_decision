@@ -144,17 +144,19 @@ P1 使用 `/home/yilon/foray_build/p1`；首次迁移需 `cmake --fresh` 重新�
 走廊约束或验证实际路径。`main_zone_captured` 当前来自本仓原型 ROS 消息；正式
 裁判系统字段映射、时效校验和真实导航后端仍待联调。该原型不会向实车发送命令。
 
-Ubuntu 验证使用独立的 `~/foray_build/p6` 目录：
+Ubuntu 已用全新 `~/foray_build/p7` 目录验证 P6 源码；与旧安装环境混用时，
+先只 source ROS 基础环境，再使用全新构建目录：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-colcon --log-base ~/foray_build/p6/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p6/build --install-base ~/foray_build/p6/install --cmake-args -DFORAY_BUILD_ROS=ON
-ctest --test-dir ~/foray_build/p6/build/foray_decision --output-on-failure
-source ~/foray_build/p6/install/setup.bash
+colcon --log-base ~/foray_build/p7/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p7/build --install-base ~/foray_build/p7/install --cmake-args -DFORAY_BUILD_ROS=ON
+ctest --test-dir ~/foray_build/p7/build/foray_decision --output-on-failure
+source ~/foray_build/p7/install/setup.bash
 python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/ros_runtime_test.py
 ```
 
-预期 CTest 六组通过，ROS 冒烟测试返回 `OK`。离线开局测试覆盖路点顺序、
+2026-11-07 用户截图确认 CTest 六组全部通过；P7 安装环境的 ROS 冒烟测试尚未执行。
+离线开局测试覆盖路点顺序、
 占领反馈等待、超时和低血量中断；真实隧道轨迹与占领反馈需接入上下游后验证。
 
 ### P5：比赛与机器人生命周期安全门
