@@ -12,6 +12,13 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
     const Decision checked = enforce_safety(
         world, mask, {Skill::Hold, DecisionReason::Selected}, now_ms, config);
     if (checked.reason != DecisionReason::Selected) {
+        // 新对局、阵亡或复活虚弱都会终止上一生命阶段的行为锁定。
+        if (checked.reason == DecisionReason::MatchNotRunning ||
+            checked.reason == DecisionReason::RobotDead ||
+            checked.reason == DecisionReason::RobotWeak) {
+            state.retreat_active = false;
+            state.resupply_active = false;
+        }
         return checked;
     }
 

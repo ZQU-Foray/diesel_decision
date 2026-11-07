@@ -19,6 +19,26 @@ Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
         now_ms - world.timestamp_ms > config.max_snapshot_age_ms) {
         return {Skill::Hold, DecisionReason::StaleWorld};
     }
+    const bool known_match_phase =
+        world.match_phase == MatchPhase::Preparation ||
+        world.match_phase == MatchPhase::Running ||
+        world.match_phase == MatchPhase::Ended;
+    const bool known_life_state =
+        world.robot_life_state == RobotLifeState::Alive ||
+        world.robot_life_state == RobotLifeState::Dead ||
+        world.robot_life_state == RobotLifeState::Weak;
+    if (!known_match_phase || !known_life_state) {
+        return {Skill::Hold, DecisionReason::LifecycleUnknown};
+    }
+    if (world.match_phase != MatchPhase::Running) {
+        return {Skill::Hold, DecisionReason::MatchNotRunning};
+    }
+    if (world.robot_life_state == RobotLifeState::Dead) {
+        return {Skill::Hold, DecisionReason::RobotDead};
+    }
+    if (world.robot_life_state == RobotLifeState::Weak) {
+        return {Skill::Hold, DecisionReason::RobotWeak};
+    }
     if (!mask.allows(candidate.skill)) {
         return {Skill::Hold, DecisionReason::MaskedAction};
     }

@@ -24,6 +24,8 @@ class MockWorld(Node):
         message.header.stamp = self.get_clock().now().to_msg()
         message.header.frame_id = "map"
         message.valid = True
+        message.match_phase = PrototypeWorld.MATCH_PHASE_RUNNING
+        message.robot_life_state = PrototypeWorld.ROBOT_LIFE_ALIVE
         message.hp_ratio = (
             0.2 if 6 <= elapsed < 9 else (0.4 if 9 <= elapsed < 11 else 0.8)
         )

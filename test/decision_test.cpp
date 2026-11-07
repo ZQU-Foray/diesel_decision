@@ -20,12 +20,18 @@ WorldSnapshot normal_world()
     WorldSnapshot world;
     world.valid = true;
     world.timestamp_ms = 1000;
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = RobotLifeState::Alive;
     world.hp_ratio = 1.0;
     world.ammo = 20;
     world.navigation_available = true;
     world.supply_available = true;
     return world;
 }
+
+void expect_decision(const WorldSnapshot &world, Skill skill,
+                     DecisionReason reason,
+                     const DecisionConfig &config = {});
 
 void test_patrol()
 {
@@ -94,8 +100,48 @@ void test_gate_rejects_bypass()
             "safety gate must reject unconfirmed target even with forged mask");
 }
 
+void test_lifecycle_permissions()
+{
+    auto world = normal_world();
+    world.match_phase = MatchPhase::Unknown;
+    expect_decision(world, Skill::Hold, DecisionReason::LifecycleUnknown);
+    world.match_phase = static_cast<MatchPhase>(99);
+    expect_decision(world, Skill::Hold, DecisionReason::LifecycleUnknown);
+
+    world.match_phase = MatchPhase::Preparation;
+    expect_decision(world, Skill::Hold, DecisionReason::MatchNotRunning);
+    world.match_phase = MatchPhase::Ended;
+    expect_decision(world, Skill::Hold, DecisionReason::MatchNotRunning);
+
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = static_cast<RobotLifeState>(99);
+    expect_decision(world, Skill::Hold, DecisionReason::LifecycleUnknown);
+    world.robot_life_state = RobotLifeState::Dead;
+    expect_decision(world, Skill::Hold, DecisionReason::RobotDead);
+    world.robot_life_state = RobotLifeState::Weak;
+    expect_decision(world, Skill::Hold, DecisionReason::RobotWeak);
+
+    const auto weak_mask = compute_action_mask(world, 1000);
+    require(weak_mask.allows(Skill::Hold) &&
+                !weak_mask.allows(Skill::Patrol) &&
+                !weak_mask.allows(Skill::Pursue) &&
+                !weak_mask.allows(Skill::Resupply) &&
+                !weak_mask.allows(Skill::Retreat),
+            "weak robot must only allow Hold in the action mask");
+
+    ActionMask forged_mask;
+    forged_mask.set(Skill::Hold, true);
+    forged_mask.set(Skill::Patrol, true);
+    const auto forged = enforce_safety(
+        world, forged_mask,
+        {Skill::Patrol, DecisionReason::DefaultPatrol}, 1000);
+    require(forged.skill == Skill::Hold &&
+                forged.reason == DecisionReason::RobotWeak,
+            "safety gate must reject skills while robot is weak");
+}
+
 void expect_decision(const WorldSnapshot &world, Skill skill,
-                     DecisionReason reason, const DecisionConfig &config = {})
+                     DecisionReason reason, const DecisionConfig &config)
 {
     const Decision result = run_decision(world, 1000, config);
     require(result.skill == skill && result.reason == reason,
@@ -191,7 +237,14 @@ void test_reason_names()
                                       DecisionReason::NoPositiveScore,
                                       DecisionReason::RecoveringHp,
                                       DecisionReason::NavigationUnavailable,
-                                      DecisionReason::InvalidConfig};
+                                      DecisionReason::InvalidConfig,
+                                      DecisionReason::AwaitingSupply,
+                                      DecisionReason::RecoveryCooldown,
+                                      DecisionReason::RecoveryExhausted,
+                                      DecisionReason::LifecycleUnknown,
+                                      DecisionReason::MatchNotRunning,
+                                      DecisionReason::RobotDead,
+                                      DecisionReason::RobotWeak};
     for (const auto reason : reasons) {
         require(std::strcmp(decision_reason_name(reason), "Unknown") != 0,
                 "all declared reasons must have diagnostic text");
@@ -211,6 +264,7 @@ int main()
         test_resupply_and_retreat();
         test_fallbacks();
         test_gate_rejects_bypass();
+        test_lifecycle_permissions();
         test_selection_reasons();
         test_reason_follows_winner();
         test_gate_reason_precedence();

@@ -55,6 +55,34 @@ const char *phase_text(ExecutionPhase phase)
     }
     return "Invalid";
 }
+
+MatchPhase match_phase_from_wire(std::uint8_t value)
+{
+    switch (value) {
+    case msg::PrototypeWorld::MATCH_PHASE_PREPARATION:
+        return MatchPhase::Preparation;
+    case msg::PrototypeWorld::MATCH_PHASE_RUNNING:
+        return MatchPhase::Running;
+    case msg::PrototypeWorld::MATCH_PHASE_ENDED:
+        return MatchPhase::Ended;
+    default:
+        return MatchPhase::Unknown;
+    }
+}
+
+RobotLifeState robot_life_from_wire(std::uint8_t value)
+{
+    switch (value) {
+    case msg::PrototypeWorld::ROBOT_LIFE_ALIVE:
+        return RobotLifeState::Alive;
+    case msg::PrototypeWorld::ROBOT_LIFE_DEAD:
+        return RobotLifeState::Dead;
+    case msg::PrototypeWorld::ROBOT_LIFE_WEAK:
+        return RobotLifeState::Weak;
+    default:
+        return RobotLifeState::Unknown;
+    }
+}
 } // 匿名命名空间
 
 /// 单线程原型节点，仅使用模拟导航，不下发任何硬件命令。
@@ -160,6 +188,9 @@ class DecisionNode : public rclcpp::Node {
         const double age = received_ ? age_ms(latest_.header.stamp) : -1.;
         world.valid = received_ && latest_.valid && age >= 0 &&
                       age <= policy_.max_snapshot_age_ms;
+        world.match_phase = match_phase_from_wire(latest_.match_phase);
+        world.robot_life_state =
+            robot_life_from_wire(latest_.robot_life_state);
         world.hp_ratio = latest_.hp_ratio;
         world.ammo = latest_.ammo;
         world.navigation_available = latest_.navigation_available;

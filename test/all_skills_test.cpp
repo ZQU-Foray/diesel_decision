@@ -13,6 +13,8 @@ WorldSnapshot world()
 {
     WorldSnapshot w;
     w.valid = true;
+    w.match_phase = MatchPhase::Running;
+    w.robot_life_state = RobotLifeState::Alive;
     w.hp_ratio = 0.8;
     w.ammo = 20;
     w.navigation_available = true;

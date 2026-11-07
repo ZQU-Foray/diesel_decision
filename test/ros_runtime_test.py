@@ -37,6 +37,8 @@ class RosRuntimeTest(unittest.TestCase):
                     message = PrototypeWorld()
                     message.header.stamp = node.get_clock().now().to_msg()
                     message.valid = True
+                    message.match_phase = PrototypeWorld.MATCH_PHASE_RUNNING
+                    message.robot_life_state = PrototypeWorld.ROBOT_LIFE_ALIVE
                     message.hp_ratio = 0.8
                     message.ammo = 20
                     message.navigation_available = True

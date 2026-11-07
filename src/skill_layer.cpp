@@ -14,7 +14,9 @@ ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
         world.valid && !world.emergency_stop && std::isfinite(world.hp_ratio) &&
         world.hp_ratio >= 0.0 && world.hp_ratio <= 1.0 && world.ammo >= 0 &&
         now_ms >= world.timestamp_ms &&
-        now_ms - world.timestamp_ms <= config.max_snapshot_age_ms;
+        now_ms - world.timestamp_ms <= config.max_snapshot_age_ms &&
+        world.match_phase == MatchPhase::Running &&
+        world.robot_life_state == RobotLifeState::Alive;
     if (!usable) {
         return mask;
     }

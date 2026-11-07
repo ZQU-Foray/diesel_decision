@@ -20,6 +20,8 @@ WorldSnapshot normal_world()
     WorldSnapshot world;
     world.valid = true;
     world.timestamp_ms = 1000;
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = RobotLifeState::Alive;
     world.hp_ratio = 1.0;
     world.ammo = 20;
     world.navigation_available = true;
@@ -173,6 +175,37 @@ void test_retreat_beats_custom_scores()
            DecisionReason::RecoveringHp);
 }
 
+void test_lifecycle_resets_latches()
+{
+    auto world = normal_world();
+    DecisionState state;
+    world.hp_ratio = 0.2;
+    expect(run_decision(world, 1000, state), Skill::Retreat,
+           DecisionReason::LowHp);
+    require(state.retreat_active, "low HP must activate retreat latch");
+
+    world.robot_life_state = RobotLifeState::Dead;
+    expect(run_decision(world, 1000, state), Skill::Hold,
+           DecisionReason::RobotDead);
+    require(!state.retreat_active && !state.resupply_active,
+            "death must clear behavior latches from the previous life");
+
+    world.robot_life_state = RobotLifeState::Weak;
+    expect(run_decision(world, 1000, state), Skill::Hold,
+           DecisionReason::RobotWeak);
+    world.robot_life_state = RobotLifeState::Alive;
+    world.hp_ratio = 0.8;
+    expect(run_decision(world, 1000, state), Skill::Pursue,
+           DecisionReason::ConfirmedEnemy);
+
+    state.resupply_active = true;
+    world.match_phase = MatchPhase::Ended;
+    expect(run_decision(world, 1000, state), Skill::Hold,
+           DecisionReason::MatchNotRunning);
+    require(!state.resupply_active,
+            "leaving the running phase must clear behavior latches");
+}
+
 } // 匿名命名空间
 
 int main()
@@ -183,6 +216,7 @@ int main()
         test_bad_data_cannot_enter_retreat();
         test_configuration_and_isolation();
         test_retreat_beats_custom_scores();
+        test_lifecycle_resets_latches();
         std::cout << "foray_hysteresis_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {

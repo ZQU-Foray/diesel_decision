@@ -20,6 +20,8 @@ int main(int argc, char **argv)
         SkillExecutor executor(navigation, config, argv[1]);
         WorldSnapshot world;
         world.valid = true;
+        world.match_phase = MatchPhase::Running;
+        world.robot_life_state = RobotLifeState::Alive;
         world.hp_ratio = 1.0;
         world.ammo = 20;
         world.navigation_available = true;

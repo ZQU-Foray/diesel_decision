@@ -29,6 +29,8 @@ WorldSnapshot world_at(std::uint64_t now)
     WorldSnapshot world;
     world.valid = true;
     world.timestamp_ms = now;
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = RobotLifeState::Alive;
     world.hp_ratio = 1.0;
     world.ammo = 20;
     world.navigation_available = true;

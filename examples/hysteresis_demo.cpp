@@ -8,6 +8,8 @@ int main()
 {
     WorldSnapshot world;
     world.valid = true;
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = RobotLifeState::Alive;
     world.ammo = 20;
     world.navigation_available = true;
     world.enemy_visible = true;

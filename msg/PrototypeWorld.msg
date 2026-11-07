@@ -1,6 +1,16 @@
 # 本仓原型接口，正式跨仓契约待 foray_interfaces 对齐。
+uint8 MATCH_PHASE_UNKNOWN=0
+uint8 MATCH_PHASE_PREPARATION=1
+uint8 MATCH_PHASE_RUNNING=2
+uint8 MATCH_PHASE_ENDED=3
+uint8 ROBOT_LIFE_UNKNOWN=0
+uint8 ROBOT_LIFE_ALIVE=1
+uint8 ROBOT_LIFE_DEAD=2
+uint8 ROBOT_LIFE_WEAK=3
 std_msgs/Header header
 bool valid
+uint8 match_phase
+uint8 robot_life_state
 float64 hp_ratio
 int32 ammo
 bool navigation_available

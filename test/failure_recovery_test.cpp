@@ -58,6 +58,8 @@ void executor_loop(const std::string &xml)
     FailureRecovery recovery({1, 10});
     WorldSnapshot world;
     world.valid = world.navigation_available = true;
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = RobotLifeState::Alive;
     world.hp_ratio = 0.8;
     world.ammo = 20;
     auto tick = [&](std::uint64_t now) {
@@ -94,6 +96,8 @@ void cancel_barrier(const std::string &xml)
     FailureRecovery recovery({1, 10});
     WorldSnapshot world;
     world.valid = world.navigation_available = true;
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = RobotLifeState::Alive;
     world.hp_ratio = 0.8;
     world.ammo = 20;
     for (std::uint64_t now = 0; now <= 104; ++now) {

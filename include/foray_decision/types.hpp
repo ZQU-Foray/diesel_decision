@@ -18,9 +18,27 @@ enum class Skill : std::size_t {
     Count
 };
 
+// 内部原型比赛阶段；正式值由裁判系统适配器映射，未知值必须安全降级。
+enum class MatchPhase {
+    Unknown,
+    Preparation,
+    Running,
+    Ended
+};
+
+// 存活与虚弱是裁判系统状态，不能根据血量自行推断。
+enum class RobotLifeState {
+    Unknown,
+    Alive,
+    Dead,
+    Weak
+};
+
 struct WorldSnapshot {
     bool valid = false;
     std::uint64_t timestamp_ms = 0; // 单调时钟时间戳，单位毫秒。
+    MatchPhase match_phase = MatchPhase::Unknown;
+    RobotLifeState robot_life_state = RobotLifeState::Unknown;
     double hp_ratio = 0.0; // 剩余血量除以最大血量，取值范围为 [0, 1]。
     int ammo = 0;
     bool navigation_available = false;
@@ -68,7 +86,11 @@ enum class DecisionReason {
     InvalidConfig,
     AwaitingSupply,
     RecoveryCooldown,
-    RecoveryExhausted
+    RecoveryExhausted,
+    LifecycleUnknown,
+    MatchNotRunning,
+    RobotDead,
+    RobotWeak
 };
 
 /// 将原因转为稳定诊断文本；未知枚举值返回 Unknown。
@@ -109,6 +131,14 @@ constexpr const char *decision_reason_name(DecisionReason reason)
         return "RecoveryCooldown";
     case DecisionReason::RecoveryExhausted:
         return "RecoveryExhausted";
+    case DecisionReason::LifecycleUnknown:
+        return "LifecycleUnknown";
+    case DecisionReason::MatchNotRunning:
+        return "MatchNotRunning";
+    case DecisionReason::RobotDead:
+        return "RobotDead";
+    case DecisionReason::RobotWeak:
+        return "RobotWeak";
     }
     return "Unknown";
 }

@@ -40,6 +40,8 @@ int main()
     WorldSnapshot world;
     world.valid = true;
     world.timestamp_ms = 1000;
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = RobotLifeState::Alive;
     world.hp_ratio = 1.0;
     world.ammo = 20;
     world.navigation_available = true;
@@ -66,4 +68,12 @@ int main()
     world.emergency_stop = false;
     world.navigation_available = false;
     show("Navigation unavailable", world);
+    world.navigation_available = true;
+    world.match_phase = MatchPhase::Preparation;
+    show("Match not running", world);
+    world.match_phase = MatchPhase::Running;
+    world.robot_life_state = RobotLifeState::Dead;
+    show("Robot dead", world);
+    world.robot_life_state = RobotLifeState::Weak;
+    show("Robot weak", world);
 }
