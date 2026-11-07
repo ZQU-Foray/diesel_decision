@@ -15,6 +15,7 @@ enum class Skill : std::size_t {
     Pursue,
     Resupply,
     Retreat,
+    OpeningCapture,
     Count
 };
 
@@ -47,6 +48,7 @@ struct WorldSnapshot {
     bool enemy_confirmed = false; // 上游明确给出的敌我识别结果。
     bool emergency_stop = false;
     bool supply_complete = false; // 上游明确确认补给完成，不能由到达位置推断。
+    bool main_zone_captured = false; // 独立占领反馈；导航到达不能代替。
     std::optional<NavigationGoal> target_goal;
     std::uint64_t target_timestamp_ms = 0; // 与本机 now_ms 同域的目标接收时间。
 };
@@ -90,7 +92,8 @@ enum class DecisionReason {
     LifecycleUnknown,
     MatchNotRunning,
     RobotDead,
-    RobotWeak
+    RobotWeak,
+    OpeningCapturePending
 };
 
 /// 将原因转为稳定诊断文本；未知枚举值返回 Unknown。
@@ -139,6 +142,8 @@ constexpr const char *decision_reason_name(DecisionReason reason)
         return "RobotDead";
     case DecisionReason::RobotWeak:
         return "RobotWeak";
+    case DecisionReason::OpeningCapturePending:
+        return "OpeningCapturePending";
     }
     return "Unknown";
 }
@@ -159,12 +164,14 @@ struct DecisionConfig {
     int resupply_empty_score = 70;
     int retreat_score = 100;
     double retreat_exit_hp_ratio = 0.50; // 演示退出阈值，必须高于进入阈值。
+    bool opening_enabled = false; // 未配置赛场路线时保留通用原型行为。
 };
 
 /// 每台机器人单独持有，由同一调用线程维护；新会话可重新构造以重置。
 struct DecisionState {
     bool retreat_active = false;
     bool resupply_active = false; // 补给到达不算完成，保持至确认或补给不可用。
+    bool opening_complete = false; // 只由占领反馈置位；新对局显式重置。
 };
 
 } // 命名空间 foray_decision

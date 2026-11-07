@@ -31,6 +31,8 @@ struct SkillExecutorConfig {
     std::vector<NavigationGoal> patrol_points;
     std::optional<NavigationGoal> retreat_point;
     std::optional<NavigationGoal> supply_point;
+    std::vector<NavigationGoal> opening_route; // 入口、出口、占领点，按顺序。
+    std::uint64_t capture_timeout_ms = 30000; // 模拟等待值，需按赛场反馈调参。
     std::string goal_frame = "map";
     double pursuit_replan_distance_m = 0.5; // 原型重规划距离，不是实车标定值。
     std::uint64_t recovery_timeout_ms = 30000;
@@ -42,7 +44,7 @@ struct SkillExecutorConfig {
 };
 
 /// 非阻塞技能调度器；后端须比执行器活得更久，并由执行器独占。
-/// 每周期传入最终意图与新鲜世界状态，五技能通过各自 XML 执行。
+/// 每周期传入最终意图与新鲜世界状态，技能通过各自 XML 执行。
 /// 析构会请求停止但不能等待确认；宿主退出前应 tick Hold 直到后端停止。
 class SkillExecutor {
   public:

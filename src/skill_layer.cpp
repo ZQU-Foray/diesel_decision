@@ -28,6 +28,9 @@ ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
     mask.set(Skill::Resupply,
              world.navigation_available && world.supply_available);
     mask.set(Skill::Retreat, world.navigation_available);
+    mask.set(Skill::OpeningCapture, config.opening_enabled &&
+                                        world.navigation_available &&
+                                        !world.main_zone_captured);
     return mask;
 }
 

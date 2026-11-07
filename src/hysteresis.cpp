@@ -18,6 +18,8 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
             checked.reason == DecisionReason::RobotWeak) {
             state.retreat_active = false;
             state.resupply_active = false;
+            if (checked.reason == DecisionReason::MatchNotRunning)
+                state.opening_complete = false;
         }
         return checked;
     }
@@ -36,7 +38,19 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         state.retreat_active = false;
     }
 
+    if (world.main_zone_captured)
+        state.opening_complete = true;
+
     if (!state.retreat_active) {
+        if (config.opening_enabled && !state.opening_complete) {
+            const Decision candidate =
+                mask.allows(Skill::OpeningCapture)
+                    ? Decision{Skill::OpeningCapture,
+                               DecisionReason::OpeningCapturePending}
+                    : Decision{Skill::Hold,
+                               DecisionReason::NavigationUnavailable};
+            return enforce_safety(world, mask, candidate, now_ms, config);
+        }
         if (state.resupply_active &&
             ((!world.supply_available) ||
              (world.supply_complete && world.ammo > config.low_ammo_count))) {

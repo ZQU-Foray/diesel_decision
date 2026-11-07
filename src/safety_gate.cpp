@@ -47,6 +47,7 @@ Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
         break;
     case Skill::Patrol:
     case Skill::Retreat:
+    case Skill::OpeningCapture:
         if (!world.navigation_available) {
             return {Skill::Hold, DecisionReason::MaskedAction};
         }

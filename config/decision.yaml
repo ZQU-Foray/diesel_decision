@@ -11,6 +11,10 @@ foray_decision_node:
     patrol_points: [1.0, 0.0, 0.0, 2.0, 1.0, 0.0]
     retreat_point: [0.0, 0.0, 0.0]
     supply_point: [0.0, 1.0, 0.0]
+    # 开局任务默认关闭；实测并填入入口、出口、占领点后才能启用。
+    opening_enabled: false
+    # 启用时填写 opening_route: [入口x, 入口y, 入口yaw, 出口x, 出口y, 出口yaw, 占领x, 占领y, 占领yaw]
+    capture_timeout_ms: 30000
     navigation_timeout_ms: 5000
     cancel_timeout_ms: 1000
     recovery_timeout_ms: 30000

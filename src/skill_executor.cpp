@@ -22,6 +22,7 @@ struct ExecutionContext {
     }
     std::uint64_t now_ms = 0;
     std::size_t index = 0;
+    std::size_t opening_index = 0;
     NavigationGoal goal;
     WorldSnapshot world;
     DecisionConfig policy;
@@ -87,6 +88,32 @@ class WaitForState : public BT::StatefulActionNode {
   private:
     ExecutionContext &context_;
     bool supply_;
+    std::uint64_t started_ = 0;
+};
+
+class WaitForCapture : public BT::StatefulActionNode {
+  public:
+    WaitForCapture(const std::string &name, const BT::NodeConfig &config,
+                   ExecutionContext &context)
+        : BT::StatefulActionNode(name, config), context_(context) {}
+    static BT::PortsList providedPorts() { return {}; }
+    BT::NodeStatus onStart() override
+    {
+        started_ = context_.now_ms;
+        return onRunning();
+    }
+    BT::NodeStatus onRunning() override
+    {
+        if (context_.world.main_zone_captured)
+            return BT::NodeStatus::SUCCESS;
+        if (context_.now_ms >= started_ &&
+            context_.now_ms - started_ >= context_.config.capture_timeout_ms)
+            return BT::NodeStatus::FAILURE;
+        return BT::NodeStatus::RUNNING;
+    }
+    void onHalted() override {}
+  private:
+    ExecutionContext &context_;
     std::uint64_t started_ = 0;
 };
 
@@ -179,6 +206,7 @@ struct SkillExecutor::Impl {
             context.config.navigation_timeout_ms == 0 ||
             context.config.cancel_timeout_ms == 0 ||
             context.config.recovery_timeout_ms == 0 ||
+            context.config.capture_timeout_ms == 0 ||
             context.config.goal_frame.empty() ||
             !std::isfinite(context.config.pursuit_replan_distance_m) ||
             context.config.pursuit_replan_distance_m <= 0.0) {
@@ -194,6 +222,12 @@ struct SkillExecutor::Impl {
                 throw std::invalid_argument("invalid patrol pose");
             }
         }
+        if (policy_config.opening_enabled &&
+            context.config.opening_route.size() != 3)
+            throw std::invalid_argument("opening route requires entry, exit and zone poses");
+        for (const auto &point : context.config.opening_route)
+            if (!valid_goal(point, context.config.goal_frame))
+                throw std::invalid_argument("invalid opening route pose");
         for (const auto &point :
              {context.config.retreat_point, context.config.supply_point}) {
             if (point && !valid_goal(*point, context.config.goal_frame))
@@ -209,6 +243,19 @@ struct SkillExecutor::Impl {
                 context.goal = context.config.patrol_points.at(context.index);
                 return BT::NodeStatus::SUCCESS;
             });
+        factory.registerSimpleAction(
+            "SelectOpeningGoal", [this](BT::TreeNode &) {
+                if (context.opening_index >= context.config.opening_route.size())
+                    return BT::NodeStatus::FAILURE;
+                context.goal = context.config.opening_route[context.opening_index];
+                return BT::NodeStatus::SUCCESS;
+            });
+        factory.registerSimpleAction(
+            "AdvanceOpeningGoal", [this](BT::TreeNode &) {
+                ++context.opening_index;
+                return BT::NodeStatus::SUCCESS;
+            });
+        factory.registerNodeType<WaitForCapture>("WaitForCapture", std::ref(context));
         factory.registerNodeType<NavigatePatrolGoal>("NavigatePatrolGoal",
                                                      std::ref(context));
         factory.registerSimpleAction(
@@ -247,7 +294,8 @@ struct SkillExecutor::Impl {
         for (const auto &item : {std::pair{Skill::Hold, "hold.xml"},
                                  std::pair{Skill::Retreat, "retreat.xml"},
                                  std::pair{Skill::Resupply, "resupply.xml"},
-                                 std::pair{Skill::Pursue, "pursue.xml"}}) {
+                                 std::pair{Skill::Pursue, "pursue.xml"},
+                                 std::pair{Skill::OpeningCapture, "opening_capture.xml"}}) {
             other_trees.emplace(
                 item.first,
                 factory.createTreeFromFile((directory / item.second).string()));
@@ -320,6 +368,10 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
     if (requested != p.previous_request) {
         p.failed = false;
         p.completed = false;
+        // 被安全状态或恢复冷却打断后，下一次从隧道入口重新执行整条路线。
+        if (requested == Skill::OpeningCapture ||
+            p.previous_request == Skill::OpeningCapture)
+            c.opening_index = 0;
         p.previous_request = requested;
     }
 

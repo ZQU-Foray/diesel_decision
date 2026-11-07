@@ -55,6 +55,8 @@ Decision decide(const WorldSnapshot &world, const ActionMask &mask,
                         ? config.retreat_score
                         : 0;
             break;
+        case Skill::OpeningCapture:
+            break; // 开局任务由有状态入口选择，不进入通用效用评分。
         case Skill::Count:
             break;
         }

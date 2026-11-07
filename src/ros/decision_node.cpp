@@ -33,6 +33,8 @@ const char *skill_text(Skill skill)
         return "Resupply";
     case Skill::Pursue:
         return "Pursue";
+    case Skill::OpeningCapture:
+        return "OpeningCapture";
     default:
         return "Invalid";
     }
@@ -97,6 +99,7 @@ class DecisionNode : public rclcpp::Node {
         policy_.retreat_exit_hp_ratio =
             declare_parameter("retreat_exit_hp_ratio", 0.50);
         policy_.low_ammo_count = declare_parameter("low_ammo_count", 5);
+        policy_.opening_enabled = declare_parameter("opening_enabled", false);
         const auto age = declare_parameter("max_state_age_ms", 250);
         const auto period = declare_parameter("tick_period_ms", 50);
         const auto nav_timeout =
@@ -148,6 +151,19 @@ class DecisionNode : public rclcpp::Node {
             "retreat_point", {0., 0., 0.}));
         config.supply_point = pose(declare_parameter<std::vector<double>>(
             "supply_point", {0., 1., 0.}));
+        const auto opening = declare_parameter<std::vector<double>>(
+            "opening_route", std::vector<double>{});
+        if ((policy_.opening_enabled || !opening.empty()) && opening.size() != 9)
+            throw std::invalid_argument("opening_route requires three x,y,yaw triples");
+        for (std::size_t i = 0; i + 2 < opening.size(); i += 3)
+            config.opening_route.push_back(
+                pose({opening[i], opening[i + 1], opening[i + 2]}));
+        const auto capture_timeout =
+            declare_parameter("capture_timeout_ms", 30000);
+        if (capture_timeout <= 0)
+            throw std::invalid_argument("capture_timeout_ms must be positive");
+        config.capture_timeout_ms =
+            static_cast<std::uint64_t>(capture_timeout);
         const auto default_tree =
             ament_index_cpp::get_package_share_directory("foray_decision") +
             "/behavior_trees/patrol.xml";
@@ -196,6 +212,7 @@ class DecisionNode : public rclcpp::Node {
         world.navigation_available = latest_.navigation_available;
         world.supply_available = latest_.supply_available;
         world.supply_complete = latest_.supply_complete;
+        world.main_zone_captured = latest_.main_zone_captured;
         world.enemy_visible = latest_.enemy_visible;
         world.enemy_confirmed = latest_.enemy_confirmed;
         world.emergency_stop = latest_.emergency_stop;

@@ -16,6 +16,8 @@ int32 ammo
 bool navigation_available
 bool supply_available
 bool supply_complete
+# 由上游提供的主控制区占领反馈；到达导航点不代表占领。
+bool main_zone_captured
 bool enemy_visible
 bool enemy_confirmed
 bool emergency_stop
