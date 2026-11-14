@@ -142,9 +142,18 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 - [ ] P6 版本 ROS 冒烟测试（p7 安装环境）
 - [ ] 真机地图点位、走廊约束和裁判占领数据适配
 
+## P7 导航 dev 核心适配（2026-11-14）
+
+- [x] 可选编译导航 dev 源码并实现 NavigationBackend 的启动、反馈、取消映射
+- [x] ROS 节点可选消费 map/odom 并发布 cmd_vel；默认仍使用 mock
+- [x] 加载导航参数与隧道区域表，新增离线适配器测试
+- [x] ARM GCC C++17 语法检查通过（适配器与测试）
+- [ ] Ubuntu p8 编译、CTest 与 ROS 模拟地图/位姿端到端验证
+- [ ] 动态障碍、定位坐标与底盘速度接口联调
+
 ## 当前 Agent State
 
-P6_OFFLINE_TESTS_PASSED_AWAITING_ROS_SMOKE
+P7_ADAPTER_IMPLEMENTED_AWAITING_UBUNTU_VALIDATION
 
 ## Before Snapshot
 

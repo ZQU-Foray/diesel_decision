@@ -2,6 +2,21 @@
 
 ## Decision
 
+Date: 2026-11-14
+
+Context: 导航 dev 已有 NavEngine 状态机与 ROS map/odom/cmd_vel 原型，现有
+goal_pose 话题没有任务 ID、取消确认或完成反馈，无法直接满足决策器导航契约。
+
+Decision: 在决策仓新增可选的进程内 NavEngine 适配器，不改导航仓 ROS 话题协议。
+保留 mock 为默认；显式启用 diesel 时要求导航参数、车种参数和隧道区域表，
+由单线程 ROS 节点提供地图和 map 位姿，适配器负责开始、轮询与同步取消清零。
+位姿超过原型 250 ms 看门狗后报失败并清零速度。动态障碍和底盘控制接口暂不接入。
+
+Validation: ARM GCC 对适配器与独立测试完成 C++17 严格语法检查；Ubuntu ROS 编译、
+CTest 和运行时端到端尚待验证。
+
+## Decision
+
 Date: 2026-11-07
 
 Context: 哨兵开局经过隧道占主控制区为已确认战队任务；导航与裁判正式接口尚未完成。

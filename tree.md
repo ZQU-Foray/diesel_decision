@@ -25,6 +25,7 @@
 │   ├── navigation.hpp      非阻塞导航契约与坐标单位
 │   ├── mock_navigation.hpp 模拟导航反馈接口
 │   └── skill_executor.hpp  技能生命周期与执行报告
+│   └── diesel_navigation_backend.hpp  可选导航 dev 核心适配器
 ├── behavior_trees/
 │   ├── patrol.xml          巡逻流程与有限重试
 │   ├── retreat.xml         前往撤退点并等待恢复
@@ -39,6 +40,7 @@
 │   ├── decision_engine.cpp 无状态三层调用顺序
 │   ├── hysteresis.cpp      有状态撤退滞回与异常保护
 │   ├── mock_navigation.cpp 可控时延、失败与取消反馈
+│   ├── diesel_navigation_backend.cpp 导航引擎状态与速度指令适配
 │   ├── skill_executor.cpp  行为树节点与单机器人调度
 │   └── ros/decision_node.cpp 单线程 ROS 状态接入与模拟执行运行层
 ├── examples/
@@ -51,6 +53,7 @@
 │   ├── patrol_test.cpp     导航反馈、有限重试、取消与调度测试
 │   ├── all_skills_test.cpp 五技能、目标失效、补给保持与恢复测试
 │   ├── opening_capture_test.cpp 开局优先级、路线、占领等待与中断测试
+│   ├── diesel_backend_test.cpp 地图、速度、取消与位姿过期测试
 │   └── ros_runtime_test.py Ubuntu 安装环境中的 ROS 消息链路测试
 └── .github/
     └── workflows/

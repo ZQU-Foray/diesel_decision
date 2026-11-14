@@ -126,6 +126,29 @@ P1 使用 `/home/yilon/foray_build/p1`；首次迁移需 `cmake --fresh` 重新�
 
 ## 快速开始
 
+### P7：导航 dev 核心适配器（待 Ubuntu 运行验证）
+
+`DieselNavigationBackend` 将 `diesel_navigation` 的 `NavEngine` 映射到本仓
+`NavigationBackend`：接收地图与 `map` 坐标位姿、启动目标、逐周期读取到达或失败、
+取消时立即清零速度。ROS 运行层可选 `backend:=diesel`，订阅 `map` 与 `odom`，
+并发布 `cmd_vel`。默认仍为 `mock`，不会自行启用真实底盘输出。
+启用前须提供导航库的 `shared.yaml`、车种 YAML、隧道区域表；缺任一文件即拒绝启动。
+位姿须在 `map` 坐标系，超过 250 ms 未更新即停止并上报导航失败。
+目前只消费静态占据图，不接动态障碍；裁判数据仍走 `PrototypeWorld`。
+`cmd_vel` 的实际坐标系、速度限幅与底盘接线必须在实车联调前核对。
+
+Ubuntu 使用独立目录编译，并把本地导航 `dev` 源码路径传入：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon --log-base ~/foray_build/p8/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p8/build --install-base ~/foray_build/p8/install --cmake-args -DFORAY_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/foray_navigation_dev
+ctest --test-dir ~/foray_build/p8/build/foray_decision --output-on-failure
+```
+
+预期新增 `foray_diesel_backend_test`。启用 ROS 后端需另行将
+`nav_params_file`、`nav_robot_file`、`nav_regions_file` 设为导航库对应文件的绝对路径。
+此版只完成代码与 ARM GCC 语法检查，Ubuntu 构建、运行和真实底盘尚未验证。
+
 ### P6：隧道开局与主控制区占领原型
 
 启用 `opening_enabled` 后，`Running + Alive` 的有效快照优先选择
