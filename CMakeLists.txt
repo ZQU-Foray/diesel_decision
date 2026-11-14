@@ -54,6 +54,8 @@ if(DIESEL_NAV_SOURCE_DIR)
         ${DIESEL_NAV_SOURCE_DIR}/src/nav_engine.cpp
         ${DIESEL_NAV_SOURCE_DIR}/src/params.cpp
         ${DIESEL_NAV_SOURCE_DIR}/src/regions.cpp)
+    # ROS/ament 将适配器构建为共享库时，静态导航对象必须使用位置无关代码。
+    set_target_properties(foray_diesel_navigation PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(foray_diesel_navigation PUBLIC ${DIESEL_NAV_SOURCE_DIR}/include)
     target_compile_features(foray_diesel_navigation PUBLIC cxx_std_17)
     add_library(foray_diesel_backend src/diesel_navigation_backend.cpp)

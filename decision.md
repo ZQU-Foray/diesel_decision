@@ -15,6 +15,11 @@ Decision: 在决策仓新增可选的进程内 NavEngine 适配器，不改导�
 Validation: ARM GCC 对适配器与独立测试完成 C++17 严格语法检查；Ubuntu ROS 编译、
 CTest 和运行时端到端尚待验证。
 
+2026-11-14 Ubuntu p8 首次构建在链接 `libforay_diesel_backend.so` 时失败：
+`libforay_diesel_navigation.a` 中 `nav_engine.cpp.o` 的 `R_X86_64_PC32` 重定位
+不能用于共享库。将本仓封装的静态导航目标设为 `POSITION_INDEPENDENT_CODE ON`；
+修复后仍需 Ubuntu 重新编译和测试，不能把 CTest 的 `Not Run` 视作逻辑测试失败。
+
 ## Decision
 
 Date: 2026-11-07

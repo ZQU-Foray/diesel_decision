@@ -148,7 +148,8 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 - [x] ROS 节点可选消费 map/odom 并发布 cmd_vel；默认仍使用 mock
 - [x] 加载导航参数与隧道区域表，新增离线适配器测试
 - [x] ARM GCC C++17 语法检查通过（适配器与测试）
-- [ ] Ubuntu p8 编译、CTest 与 ROS 模拟地图/位姿端到端验证
+- [x] 修复 p8 首次链接失败：静态导航核心以 PIC 构建，供共享适配器链接
+- [ ] Ubuntu p8 重新编译、CTest 与 ROS 模拟地图/位姿端到端验证
 - [ ] 动态障碍、定位坐标与底盘速度接口联调
 
 ## 当前 Agent State
