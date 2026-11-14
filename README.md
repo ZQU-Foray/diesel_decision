@@ -150,6 +150,18 @@ ctest --test-dir ~/foray_build/p8/build/foray_decision --output-on-failure
 2026-11-14 用户截图确认 Ubuntu Jazzy p8 构建成功、CTest 7/7 通过，包含
 `foray_diesel_backend_test`。ROS 话题端到端与真实底盘仍未验证。
 
+下一步先在 Ubuntu 重新执行上面的 p8 `colcon build`（适配器现静态链接进安装节点），
+再在新终端运行隔离域冒烟测试：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/foray_build/p8/install/setup.bash
+python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/diesel_ros_runtime_test.py
+```
+
+脚本在本机独立 ROS 域发布自由地图、位姿与原型比赛状态，验证有速度输出且急停后
+速度归零；不会接入真实机器人。该测试尚待 Ubuntu 执行。
+
 ### P6：隧道开局与主控制区占领原型
 
 启用 `opening_enabled` 后，`Running + Alive` 的有效快照优先选择

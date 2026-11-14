@@ -54,6 +54,7 @@
 │   ├── all_skills_test.cpp 五技能、目标失效、补给保持与恢复测试
 │   ├── opening_capture_test.cpp 开局优先级、路线、占领等待与中断测试
 │   ├── diesel_backend_test.cpp 地图、速度、取消与位姿过期测试
+│   ├── diesel_ros_runtime_test.py 隔离 ROS 域的导航速度与急停闭环冒烟
 │   └── ros_runtime_test.py Ubuntu 安装环境中的 ROS 消息链路测试
 └── .github/
     └── workflows/
