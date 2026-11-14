@@ -126,7 +126,7 @@ P1 使用 `/home/yilon/foray_build/p1`；首次迁移需 `cmake --fresh` 重新�
 
 ## 快速开始
 
-### P7：导航 dev 核心适配器（待 Ubuntu 运行验证）
+### P7：导航 dev 核心适配器（模拟 ROS 闭环已验证）
 
 `DieselNavigationBackend` 将 `diesel_navigation` 的 `NavEngine` 映射到本仓
 `NavigationBackend`：接收地图与 `map` 坐标位姿、启动目标、逐周期读取到达或失败、
@@ -160,7 +160,9 @@ python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/diesel_ros_runtime_test.py
 ```
 
 脚本在本机独立 ROS 域发布自由地图、位姿与原型比赛状态，验证有速度输出且急停后
-速度归零；不会接入真实机器人。该测试尚待 Ubuntu 执行。
+速度归零；不会接入真实机器人。2026-11-14 用户 Ubuntu 截图确认输出 PASS。
+这证明决策原型经导航适配器产生速度并响应急停；尚未验证到达反馈、目标切换、
+真实地图隧道轨迹、定位坐标与底盘执行。
 
 ### P6：隧道开局与主控制区占领原型
 

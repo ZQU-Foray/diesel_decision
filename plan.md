@@ -151,12 +151,13 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 - [x] 修复 p8 首次链接失败：静态导航核心以 PIC 构建，供共享适配器链接
 - [x] Ubuntu p8 编译成功，CTest 7/7 通过（2026-11-14 用户截图）
 - [x] 新增隔离 ROS 域冒烟脚本，发送模拟地图/位姿/状态，检查速度与急停归零
-- [ ] Ubuntu 执行 ROS 冒烟脚本；到达反馈和连续任务切换另行验证
+- [x] Ubuntu p8 CTest 7/7 和隔离域 ROS 冒烟 PASS：速度输出、急停归零（2026-11-14 用户截图）
+- [ ] 到达反馈和连续任务切换端到端验证
 - [ ] 动态障碍、定位坐标与底盘速度接口联调
 
 ## 当前 Agent State
 
-P7_UBUNTU_CTEST_PASSED_AWAITING_ROS_INTEGRATION
+P7_MOCK_ROS_NAVIGATION_LOOP_PASSED
 
 ## Before Snapshot
 
