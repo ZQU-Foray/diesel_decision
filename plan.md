@@ -149,12 +149,13 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 - [x] 加载导航参数与隧道区域表，新增离线适配器测试
 - [x] ARM GCC C++17 语法检查通过（适配器与测试）
 - [x] 修复 p8 首次链接失败：静态导航核心以 PIC 构建，供共享适配器链接
-- [ ] Ubuntu p8 重新编译、CTest 与 ROS 模拟地图/位姿端到端验证
+- [x] Ubuntu p8 编译成功，CTest 7/7 通过（2026-11-14 用户截图）
+- [ ] ROS 模拟地图/位姿/目标端到端验证，包括到达、取消和零速输出
 - [ ] 动态障碍、定位坐标与底盘速度接口联调
 
 ## 当前 Agent State
 
-P7_ADAPTER_IMPLEMENTED_AWAITING_UBUNTU_VALIDATION
+P7_UBUNTU_CTEST_PASSED_AWAITING_ROS_INTEGRATION
 
 ## Before Snapshot
 

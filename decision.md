@@ -19,6 +19,8 @@ CTest 和运行时端到端尚待验证。
 `libforay_diesel_navigation.a` 中 `nav_engine.cpp.o` 的 `R_X86_64_PC32` 重定位
 不能用于共享库。将本仓封装的静态导航目标设为 `POSITION_INDEPENDENT_CODE ON`；
 修复后仍需 Ubuntu 重新编译和测试，不能把 CTest 的 `Not Run` 视作逻辑测试失败。
+随后用户在同一 p8 目录重新编译成功，CTest 7/7 全通过（2026-11-14 截图）。
+这是适配器离线与构建验证，尚不能证明 map/odom/cmd_vel 的 ROS 运行链路。
 
 ## Decision
 

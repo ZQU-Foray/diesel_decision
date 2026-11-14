@@ -147,7 +147,8 @@ ctest --test-dir ~/foray_build/p8/build/foray_decision --output-on-failure
 
 预期新增 `foray_diesel_backend_test`。启用 ROS 后端需另行将
 `nav_params_file`、`nav_robot_file`、`nav_regions_file` 设为导航库对应文件的绝对路径。
-此版只完成代码与 ARM GCC 语法检查，Ubuntu 构建、运行和真实底盘尚未验证。
+2026-11-14 用户截图确认 Ubuntu Jazzy p8 构建成功、CTest 7/7 通过，包含
+`foray_diesel_backend_test`。ROS 话题端到端与真实底盘仍未验证。
 
 ### P6：隧道开局与主控制区占领原型
 
