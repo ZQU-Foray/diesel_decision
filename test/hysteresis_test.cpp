@@ -25,7 +25,6 @@ WorldSnapshot normal_world()
     world.hp_ratio = 1.0;
     world.ammo = 20;
     world.navigation_available = true;
-    world.supply_available = true;
     world.enemy_visible = true;
     world.enemy_confirmed = true;
     return world;
@@ -159,10 +158,9 @@ void test_retreat_beats_custom_scores()
     auto world = normal_world();
     DecisionState state;
     DecisionConfig config;
-    // 调高追击与补给分数，撤退锁定仍然优先于普通评分。
+    // 调高追击分数，撤退锁定仍然优先于普通评分。
     config.retreat_score = 0;
     config.pursue_score = 1000;
-    config.resupply_empty_score = 2000;
     world.hp_ratio = 0.3;
     world.ammo = 0;
     world.navigation_available = false;
@@ -187,7 +185,7 @@ void test_lifecycle_resets_latches()
     world.robot_life_state = RobotLifeState::Dead;
     expect(run_decision(world, 1000, state), Skill::Hold,
            DecisionReason::RobotDead);
-    require(!state.retreat_active && !state.resupply_active,
+    require(!state.retreat_active,
             "death must clear behavior latches from the previous life");
 
     world.robot_life_state = RobotLifeState::Weak;
@@ -198,12 +196,11 @@ void test_lifecycle_resets_latches()
     expect(run_decision(world, 1000, state), Skill::Pursue,
            DecisionReason::ConfirmedEnemy);
 
-    state.resupply_active = true;
     world.match_phase = MatchPhase::Ended;
     expect(run_decision(world, 1000, state), Skill::Hold,
            DecisionReason::MatchNotRunning);
-    require(!state.resupply_active,
-            "leaving the running phase must clear behavior latches");
+    require(!state.retreat_active,
+            "leaving the running phase must clear retreat latch");
 }
 
 } // 匿名命名空间

@@ -58,9 +58,8 @@ bool valid_goal(const NavigationGoal &goal, const std::string &frame)
 class WaitForState : public BT::StatefulActionNode {
   public:
     WaitForState(const std::string &name, const BT::NodeConfig &config,
-                 ExecutionContext &context, bool supply)
-        : BT::StatefulActionNode(name, config), context_(context),
-          supply_(supply)
+                 ExecutionContext &context)
+        : BT::StatefulActionNode(name, config), context_(context)
     {
     }
     static BT::PortsList providedPorts() { return {}; }
@@ -71,11 +70,8 @@ class WaitForState : public BT::StatefulActionNode {
     }
     BT::NodeStatus onRunning() override
     {
-        const bool complete =
-            supply_ ? context_.world.supply_complete &&
-                          context_.world.ammo > context_.policy.low_ammo_count
-                    : context_.world.hp_ratio >=
-                          context_.policy.retreat_exit_hp_ratio;
+        const bool complete = context_.world.hp_ratio >=
+                              context_.policy.retreat_exit_hp_ratio;
         if (complete)
             return BT::NodeStatus::SUCCESS;
         if (context_.now_ms >= started_ &&
@@ -87,7 +83,6 @@ class WaitForState : public BT::StatefulActionNode {
 
   private:
     ExecutionContext &context_;
-    bool supply_;
     std::uint64_t started_ = 0;
 };
 
@@ -199,8 +194,7 @@ struct SkillExecutor::Impl {
             policy_config.retreat_hp_ratio < 0.0 ||
             policy_config.retreat_hp_ratio >=
                 policy_config.retreat_exit_hp_ratio ||
-            policy_config.retreat_exit_hp_ratio > 1.0 ||
-            policy_config.low_ammo_count < 0)
+            policy_config.retreat_exit_hp_ratio > 1.0)
             throw std::invalid_argument("invalid skill policy configuration");
         if (context.config.patrol_points.empty() ||
             context.config.navigation_timeout_ms == 0 ||
@@ -228,11 +222,9 @@ struct SkillExecutor::Impl {
         for (const auto &point : context.config.opening_route)
             if (!valid_goal(point, context.config.goal_frame))
                 throw std::invalid_argument("invalid opening route pose");
-        for (const auto &point :
-             {context.config.retreat_point, context.config.supply_point}) {
-            if (point && !valid_goal(*point, context.config.goal_frame))
-                throw std::invalid_argument("invalid retreat or supply pose");
-        }
+        if (context.config.retreat_point &&
+            !valid_goal(*context.config.retreat_point, context.config.goal_frame))
+            throw std::invalid_argument("invalid retreat pose");
         factory.registerSimpleCondition(
             "NavigationAvailable", [this](BT::TreeNode &) {
                 return context.available ? BT::NodeStatus::SUCCESS
@@ -266,13 +258,6 @@ struct SkillExecutor::Impl {
                 return BT::NodeStatus::SUCCESS;
             });
         factory.registerSimpleAction(
-            "SelectSupplyGoal", [this](BT::TreeNode &) {
-                if (!context.config.supply_point)
-                    return BT::NodeStatus::FAILURE;
-                context.goal = *context.config.supply_point;
-                return BT::NodeStatus::SUCCESS;
-            });
-        factory.registerSimpleAction(
             "SelectPursuitGoal", [this](BT::TreeNode &) {
                 if (!context.world.target_goal)
                     return BT::NodeStatus::FAILURE;
@@ -280,9 +265,7 @@ struct SkillExecutor::Impl {
                 return BT::NodeStatus::SUCCESS;
             });
         factory.registerNodeType<WaitForState>("WaitForRecovery",
-                                               std::ref(context), false);
-        factory.registerNodeType<WaitForState>("WaitForSupply",
-                                               std::ref(context), true);
+                                               std::ref(context));
         factory.registerSimpleAction(
             "AdvancePatrolGoal", [this](BT::TreeNode &) {
                 context.index =
@@ -293,7 +276,6 @@ struct SkillExecutor::Impl {
         const auto directory = std::filesystem::path(tree_file).parent_path();
         for (const auto &item : {std::pair{Skill::Hold, "hold.xml"},
                                  std::pair{Skill::Retreat, "retreat.xml"},
-                                 std::pair{Skill::Resupply, "resupply.xml"},
                                  std::pair{Skill::Pursue, "pursue.xml"},
                                  std::pair{Skill::OpeningCapture, "opening_capture.xml"}}) {
             other_trees.emplace(

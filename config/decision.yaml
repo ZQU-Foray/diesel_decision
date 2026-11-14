@@ -5,12 +5,10 @@ foray_decision_node:
     max_state_age_ms: 250
     retreat_enter_hp_ratio: 0.30
     retreat_exit_hp_ratio: 0.50
-    low_ammo_count: 5
     goal_frame: map
     # 以下位置仅为模拟输入，单位米和弧度，不能直接使用于赛场。
     patrol_points: [1.0, 0.0, 0.0, 2.0, 1.0, 0.0]
     retreat_point: [0.0, 0.0, 0.0]
-    supply_point: [0.0, 1.0, 0.0]
     # 开局任务默认关闭；实测并填入入口、出口、占领点后才能启用。
     opening_enabled: false
     # 启用时填写 opening_route: [入口x, 入口y, 入口yaw, 出口x, 出口y, 出口yaw, 占领x, 占领y, 占领yaw]

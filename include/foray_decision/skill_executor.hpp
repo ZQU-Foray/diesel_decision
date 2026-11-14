@@ -30,7 +30,6 @@ struct ExecutionReport {
 struct SkillExecutorConfig {
     std::vector<NavigationGoal> patrol_points;
     std::optional<NavigationGoal> retreat_point;
-    std::optional<NavigationGoal> supply_point;
     std::vector<NavigationGoal> opening_route; // 入口、出口、占领点，按顺序。
     std::uint64_t capture_timeout_ms = 30000; // 模拟等待值，需按赛场反馈调参。
     std::string goal_frame = "map";

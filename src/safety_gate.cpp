@@ -59,11 +59,6 @@ Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
             return {Skill::Hold, DecisionReason::MaskedAction};
         }
         break;
-    case Skill::Resupply:
-        if (!world.navigation_available || !world.supply_available) {
-            return {Skill::Hold, DecisionReason::MaskedAction};
-        }
-        break;
     case Skill::Count:
         return {Skill::Hold, DecisionReason::MaskedAction};
     }

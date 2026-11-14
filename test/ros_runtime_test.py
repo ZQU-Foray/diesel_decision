@@ -42,7 +42,6 @@ class RosRuntimeTest(unittest.TestCase):
                     message.hp_ratio = 0.8
                     message.ammo = 20
                     message.navigation_available = True
-                    message.supply_available = True
                     if mode == "pursue":
                         message.enemy_visible = message.enemy_confirmed = True
                         message.target_valid = True
@@ -51,17 +50,12 @@ class RosRuntimeTest(unittest.TestCase):
                         message.target_stamp = message.header.stamp
                     elif mode == "retreat":
                         message.hp_ratio = 0.2
-                    elif mode == "resupply":
-                        message.ammo = 0
-                        message.supply_complete = False
                     elif mode == "stop":
                         message.emergency_stop = True
                     elif mode == "stale":
                         message.header.stamp = (
                             node.get_clock().now() - Duration(seconds=2)
                         ).to_msg()
-                    elif mode == "recovered":
-                        message.supply_complete = True
                     publisher.publish(message)
                 rclpy.spin_once(node, timeout_sec=0.03)
                 if any(predicate(item) for item in received):
@@ -77,8 +71,6 @@ class RosRuntimeTest(unittest.TestCase):
                 "pursue",
             )
             wait_for(lambda item: item.skill == "Retreat", "retreat")
-            wait_for(lambda item: item.skill == "Patrol", "recovered")
-            wait_for(lambda item: item.skill == "Resupply", "resupply")
             wait_for(lambda item: item.skill == "Patrol", "recovered")
             wait_for(lambda item: item.reason == "EmergencyStop", "stop")
             wait_for(lambda item: item.skill == "Patrol", "recovered")

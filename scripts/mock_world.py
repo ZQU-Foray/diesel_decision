@@ -18,7 +18,7 @@ class MockWorld(Node):
         self.timer = self.create_timer(0.05, self.publish_world)
 
     def publish_world(self):
-        # 每 20 秒依次演示巡逻、追击、撤退、恢复、补给和急停。
+        # 每 20 秒依次演示巡逻、追击、撤退、恢复、低弹量和急停。
         elapsed = (time.monotonic() - self.started) % 20
         message = PrototypeWorld()
         message.header.stamp = self.get_clock().now().to_msg()
@@ -31,8 +31,6 @@ class MockWorld(Node):
         )
         message.ammo = 0 if 12 <= elapsed < 15 else 20
         message.navigation_available = True
-        message.supply_available = True
-        message.supply_complete = 15 <= elapsed < 17
         message.enemy_visible = message.enemy_confirmed = 3 <= elapsed < 6
         message.target_valid = message.enemy_visible
         message.target_stamp = message.header.stamp

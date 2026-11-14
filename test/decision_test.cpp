@@ -25,7 +25,6 @@ WorldSnapshot normal_world()
     world.hp_ratio = 1.0;
     world.ammo = 20;
     world.navigation_available = true;
-    world.supply_available = true;
     return world;
 }
 
@@ -52,16 +51,16 @@ void test_pursue_needs_iff()
             "confirmed enemy may be pursued");
 }
 
-void test_resupply_and_retreat()
+void test_ammo_and_retreat()
 {
     auto world = normal_world();
     world.ammo = 0;
-    require(run_decision(world, 1000).skill == Skill::Resupply,
-            "empty magazine should request resupply");
+    require(run_decision(world, 1000).skill == Skill::Patrol,
+            "zero ammo should continue patrol");
 
     world.hp_ratio = 0.2;
     require(run_decision(world, 1000).skill == Skill::Retreat,
-            "low HP should take priority over resupply");
+            "low HP should still select retreat");
 }
 
 void test_fallbacks()
@@ -125,7 +124,6 @@ void test_lifecycle_permissions()
     require(weak_mask.allows(Skill::Hold) &&
                 !weak_mask.allows(Skill::Patrol) &&
                 !weak_mask.allows(Skill::Pursue) &&
-                !weak_mask.allows(Skill::Resupply) &&
                 !weak_mask.allows(Skill::Retreat),
             "weak robot must only allow Hold in the action mask");
 
@@ -158,13 +156,13 @@ void test_selection_reasons()
     expect_decision(world, Skill::Pursue, DecisionReason::ConfirmedEnemy);
 
     const DecisionConfig config;
-    world.ammo = config.low_ammo_count;
-    // 默认评分下，追击优先于低弹药补给。
+    world.ammo = 1;
+    // 剩余发弹量不足时不会回补给点，追击仍由安全门检查是否可以发射。
     expect_decision(world, Skill::Pursue, DecisionReason::ConfirmedEnemy);
     world.enemy_visible = false;
-    expect_decision(world, Skill::Resupply, DecisionReason::LowAmmo);
+    expect_decision(world, Skill::Patrol, DecisionReason::DefaultPatrol);
     world.ammo = 0;
-    expect_decision(world, Skill::Resupply, DecisionReason::EmptyAmmo);
+    expect_decision(world, Skill::Patrol, DecisionReason::DefaultPatrol);
     world.hp_ratio = config.retreat_hp_ratio;
     expect_decision(world, Skill::Retreat, DecisionReason::LowHp);
     world.navigation_available = false;
@@ -177,10 +175,9 @@ void test_reason_follows_winner()
     world.enemy_visible = true;
     world.enemy_confirmed = true;
     world.ammo = 0;
-    auto mask = compute_action_mask(world, 1000);
-    // 禁止补给时，补给原因也不能混入最终结果。
-    mask.set(Skill::Resupply, false);
-    auto result = decide(world, mask);
+    const auto mask = compute_action_mask(world, 1000);
+    // 零发弹量时，追击被屏蔽，巡逻原因仍应保留。
+    const auto result = decide(world, mask);
     require(result.skill == Skill::Patrol &&
                 result.reason == DecisionReason::DefaultPatrol,
             "masked skill must not contribute a reason");
@@ -194,11 +191,6 @@ void test_reason_follows_winner()
     config.patrol_score = 0;
     expect_decision(world, Skill::Hold, DecisionReason::NoPositiveScore,
                     config);
-
-    config = DecisionConfig{};
-    world.ammo = config.low_ammo_count;
-    config.resupply_low_ammo_score = config.pursue_score + 1;
-    expect_decision(world, Skill::Resupply, DecisionReason::LowAmmo, config);
 }
 
 void test_gate_reason_precedence()
@@ -231,14 +223,11 @@ void test_reason_names()
                                       DecisionReason::MaskedAction,
                                       DecisionReason::DefaultPatrol,
                                       DecisionReason::ConfirmedEnemy,
-                                      DecisionReason::LowAmmo,
-                                      DecisionReason::EmptyAmmo,
                                       DecisionReason::LowHp,
                                       DecisionReason::NoPositiveScore,
                                       DecisionReason::RecoveringHp,
                                       DecisionReason::NavigationUnavailable,
                                       DecisionReason::InvalidConfig,
-                                      DecisionReason::AwaitingSupply,
                                       DecisionReason::RecoveryCooldown,
                                       DecisionReason::RecoveryExhausted,
                                       DecisionReason::LifecycleUnknown,
@@ -261,7 +250,7 @@ int main()
     try {
         test_patrol();
         test_pursue_needs_iff();
-        test_resupply_and_retreat();
+        test_ammo_and_retreat();
         test_fallbacks();
         test_gate_rejects_bypass();
         test_lifecycle_permissions();

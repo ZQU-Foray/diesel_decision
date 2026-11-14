@@ -15,10 +15,10 @@ const char *skill_name(Skill skill)
         return "Patrol";
     case Skill::Pursue:
         return "Pursue";
-    case Skill::Resupply:
-        return "Resupply";
     case Skill::Retreat:
         return "Retreat";
+    case Skill::OpeningCapture:
+        return "OpeningCapture";
     case Skill::Count:
         return "Invalid";
     }
@@ -45,7 +45,6 @@ int main()
     world.hp_ratio = 1.0;
     world.ammo = 20;
     world.navigation_available = true;
-    world.supply_available = true;
 
     show("No target", world);
     world.enemy_visible = true;
@@ -54,7 +53,7 @@ int main()
     show("Confirmed enemy", world);
     world.enemy_visible = false;
     world.enemy_confirmed = false;
-    world.ammo = 3; // 演示输入：低于默认的低弹药阈值。
+    world.ammo = 3; // 低弹量仍需按其他任务选择，不触发补弹。
     show("Low ammo", world);
     world.ammo = 0;
     show("Empty ammo", world);

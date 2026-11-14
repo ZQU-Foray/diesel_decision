@@ -4,6 +4,22 @@
 
 Date: 2026-11-14
 
+Context: 2027 RMUL 3V3 哨兵的弹丸在准备阶段预装，比赛阶段初始允许发弹量
+750，局内不能增加。原型 Resupply 将低弹量误解为可返回补给点补弹。
+
+Decision: 移除 Resupply 意图、效用分数、持续锁定、行为树、补弹点配置和
+PrototypeWorld 的补弹可用/完成字段。低弹量继续普通任务，零弹量屏蔽追击；
+保留原型 ammo 输入供追击门控。补给区回血和复活虚弱解除需要独立任务及反馈，
+不能复用补弹完成条件。本次修改内部 C++ 和 ROS 原型接口，使用方须重编译。
+
+Validation: ARM GCC C++17 对核心、示例和对应测试语法检查通过；Python 脚本
+语法检查通过。Windows 当前没有可运行的原生 ROS/BT 测试环境；Ubuntu 全量
+colcon 构建、CTest 与 ROS 冒烟测试待执行。
+
+## Decision
+
+Date: 2026-11-14
+
 Context: 导航 dev 已有 NavEngine 状态机与 ROS map/odom/cmd_vel 原型，现有
 goal_pose 话题没有任务 ID、取消确认或完成反馈，无法直接满足决策器导航契约。
 

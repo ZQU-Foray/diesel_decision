@@ -13,9 +13,8 @@ Decision decide(const WorldSnapshot &world, const ActionMask &mask,
                 const DecisionConfig &config)
 {
     // P0 分数表达明确的优先级；获得回放数据并明确比赛目标后再调参。
-    const std::array<Skill, 5> skills = {Skill::Hold, Skill::Patrol,
-                                         Skill::Pursue, Skill::Resupply,
-                                         Skill::Retreat};
+    const std::array<Skill, 4> skills = {Skill::Hold, Skill::Patrol,
+                                         Skill::Pursue, Skill::Retreat};
     Skill best = Skill::Hold;
     int best_score = 0;
     DecisionReason best_reason = DecisionReason::NoPositiveScore;
@@ -40,14 +39,6 @@ Decision decide(const WorldSnapshot &world, const ActionMask &mask,
             score = world.enemy_visible && world.enemy_confirmed
                         ? config.pursue_score
                         : 0;
-            break;
-        case Skill::Resupply:
-            reason = world.ammo == 0 ? DecisionReason::EmptyAmmo
-                                     : DecisionReason::LowAmmo;
-            score = world.ammo == 0 ? config.resupply_empty_score
-                                    : (world.ammo <= config.low_ammo_count
-                                           ? config.resupply_low_ammo_score
-                                           : 0);
             break;
         case Skill::Retreat:
             reason = DecisionReason::LowHp;

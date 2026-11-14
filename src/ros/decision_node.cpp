@@ -36,8 +36,6 @@ const char *skill_text(Skill skill)
         return "Patrol";
     case Skill::Retreat:
         return "Retreat";
-    case Skill::Resupply:
-        return "Resupply";
     case Skill::Pursue:
         return "Pursue";
     case Skill::OpeningCapture:
@@ -177,7 +175,6 @@ class DecisionNode : public rclcpp::Node {
             declare_parameter("retreat_enter_hp_ratio", 0.30);
         policy_.retreat_exit_hp_ratio =
             declare_parameter("retreat_exit_hp_ratio", 0.50);
-        policy_.low_ammo_count = declare_parameter("low_ammo_count", 5);
         policy_.opening_enabled = declare_parameter("opening_enabled", false);
         const auto age = declare_parameter("max_state_age_ms", 250);
         const auto period = declare_parameter("tick_period_ms", 50);
@@ -189,7 +186,6 @@ class DecisionNode : public rclcpp::Node {
             declare_parameter("recovery_timeout_ms", 30000);
         if (age <= 0 || period <= 0 || nav_timeout <= 0 ||
             cancel_timeout <= 0 || recovery_timeout <= 0 ||
-            policy_.low_ammo_count < 0 ||
             !std::isfinite(policy_.retreat_hp_ratio) ||
             !std::isfinite(policy_.retreat_exit_hp_ratio) ||
             policy_.retreat_hp_ratio < 0 ||
@@ -228,8 +224,6 @@ class DecisionNode : public rclcpp::Node {
                 pose({points[i], points[i + 1], points[i + 2]}));
         config.retreat_point = pose(declare_parameter<std::vector<double>>(
             "retreat_point", {0., 0., 0.}));
-        config.supply_point = pose(declare_parameter<std::vector<double>>(
-            "supply_point", {0., 1., 0.}));
         const auto opening = declare_parameter<std::vector<double>>(
             "opening_route", std::vector<double>{});
         if ((policy_.opening_enabled || !opening.empty()) && opening.size() != 9)
@@ -297,8 +291,6 @@ class DecisionNode : public rclcpp::Node {
         if (use_diesel_)
             world.navigation_available &= diesel_navigation_.ready(now_ms);
 #endif
-        world.supply_available = latest_.supply_available;
-        world.supply_complete = latest_.supply_complete;
         world.main_zone_captured = latest_.main_zone_captured;
         world.enemy_visible = latest_.enemy_visible;
         world.enemy_confirmed = latest_.enemy_confirmed;

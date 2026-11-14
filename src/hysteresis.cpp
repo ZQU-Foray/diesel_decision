@@ -17,7 +17,6 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
             checked.reason == DecisionReason::RobotDead ||
             checked.reason == DecisionReason::RobotWeak) {
             state.retreat_active = false;
-            state.resupply_active = false;
             if (checked.reason == DecisionReason::MatchNotRunning)
                 state.opening_complete = false;
         }
@@ -51,22 +50,7 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
                                DecisionReason::NavigationUnavailable};
             return enforce_safety(world, mask, candidate, now_ms, config);
         }
-        if (state.resupply_active &&
-            ((!world.supply_available) ||
-             (world.supply_complete && world.ammo > config.low_ammo_count))) {
-            state.resupply_active = false;
-        }
-        if (state.resupply_active) {
-            const Decision candidate =
-                mask.allows(Skill::Resupply)
-                    ? Decision{Skill::Resupply, DecisionReason::AwaitingSupply}
-                    : Decision{Skill::Hold,
-                               DecisionReason::NavigationUnavailable};
-            return enforce_safety(world, mask, candidate, now_ms, config);
-        }
-        const auto candidate = run_decision(world, now_ms, config);
-        state.resupply_active = candidate.skill == Skill::Resupply;
-        return candidate;
+        return run_decision(world, now_ms, config);
     }
     if (!mask.allows(Skill::Retreat)) {
         // 无法导航时先保持，恢复导航后仍需继续完成血量恢复。

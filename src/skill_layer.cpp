@@ -25,8 +25,6 @@ ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
     mask.set(Skill::Pursue, world.navigation_available && world.enemy_visible &&
                                 world.enemy_confirmed && world.ammo > 0 &&
                                 world.hp_ratio > config.retreat_hp_ratio);
-    mask.set(Skill::Resupply,
-             world.navigation_available && world.supply_available);
     mask.set(Skill::Retreat, world.navigation_available);
     mask.set(Skill::OpeningCapture, config.opening_enabled &&
                                         world.navigation_available &&
