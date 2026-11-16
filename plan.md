@@ -161,12 +161,12 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 - [x] 删除补弹意图、评分、状态锁定、行为树与 ROS 原型补弹字段
 - [x] 更新低弹量测试：低弹量不触发补弹，零弹量禁止追击
 - [x] ARM GCC C++17 核心与测试语法检查通过；Python 脚本语法检查通过
-- [ ] Ubuntu p9 全量 colcon 构建、CTest 与 ROS 冒烟测试
+- [x] Ubuntu p9 全量 colcon 构建、CTest 7/7 与两个 ROS 冒烟测试通过（2026-11-16 用户截图）
 - [ ] 后续独立设计补给区回血和复活虚弱解除任务
 
 ## 当前 Agent State
 
-P8_RESUPPLY_REMOVAL_AWAITING_UBUNTU_VALIDATION
+P8_RESUPPLY_REMOVAL_UBUNTU_VALIDATED
 
 ## Before Snapshot
 

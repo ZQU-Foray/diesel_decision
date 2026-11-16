@@ -13,8 +13,9 @@ PrototypeWorld 的补弹可用/完成字段。低弹量继续普通任务，零�
 不能复用补弹完成条件。本次修改内部 C++ 和 ROS 原型接口，使用方须重编译。
 
 Validation: ARM GCC C++17 对核心、示例和对应测试语法检查通过；Python 脚本
-语法检查通过。Windows 当前没有可运行的原生 ROS/BT 测试环境；Ubuntu 全量
-colcon 构建、CTest 与 ROS 冒烟测试待执行。
+语法检查通过。2026-11-16 用户截图确认 Ubuntu p9 的 CTest 7/7 通过，
+`ros_runtime_test.py` 返回 OK，`diesel_ros_runtime_test.py` 返回导航输出速度与
+急停归零 PASS；截图未显示完整构建日志，不能据此断言所有构建选项均已验收。
 
 ## Decision
 
