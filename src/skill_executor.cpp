@@ -99,7 +99,10 @@ class WaitForCapture : public BT::StatefulActionNode {
     }
     BT::NodeStatus onRunning() override
     {
-        if (context_.world.main_zone_captured)
+        if (context_.world.main_zone_captured &&
+            central_zone_usable(context_.world.central_zone, context_.now_ms,
+                                context_.policy.max_snapshot_age_ms) &&
+            context_.world.central_zone.controlled_by_ally)
             return BT::NodeStatus::SUCCESS;
         if (context_.now_ms >= started_ &&
             context_.now_ms - started_ >= context_.config.capture_timeout_ms)
@@ -109,6 +112,38 @@ class WaitForCapture : public BT::StatefulActionNode {
     void onHalted() override {}
   private:
     ExecutionContext &context_;
+    std::uint64_t started_ = 0;
+};
+
+class WaitForCentralControl : public BT::StatefulActionNode {
+  public:
+    WaitForCentralControl(const std::string &name, const BT::NodeConfig &config,
+                          ExecutionContext &context, bool remain)
+        : BT::StatefulActionNode(name, config), context_(context), remain_(remain) {}
+    static BT::PortsList providedPorts() { return {}; }
+    BT::NodeStatus onStart() override
+    {
+        started_ = context_.now_ms;
+        return onRunning();
+    }
+    BT::NodeStatus onRunning() override
+    {
+        const auto &zone = context_.world.central_zone;
+        if (!central_zone_usable(zone, context_.now_ms,
+                                 context_.policy.max_snapshot_age_ms))
+            return BT::NodeStatus::FAILURE;
+        if (zone.controlled_by_ally)
+            return remain_ ? BT::NodeStatus::RUNNING : BT::NodeStatus::SUCCESS;
+        if (remain_ || (context_.now_ms >= started_ &&
+                        context_.now_ms - started_ >= context_.config.capture_timeout_ms))
+            return BT::NodeStatus::FAILURE;
+        return BT::NodeStatus::RUNNING;
+    }
+    void onHalted() override {}
+
+  private:
+    ExecutionContext &context_;
+    bool remain_;
     std::uint64_t started_ = 0;
 };
 
@@ -248,6 +283,10 @@ struct SkillExecutor::Impl {
                 return BT::NodeStatus::SUCCESS;
             });
         factory.registerNodeType<WaitForCapture>("WaitForCapture", std::ref(context));
+        factory.registerNodeType<WaitForCentralControl>(
+            "MaintainCentralControl", std::ref(context), true);
+        factory.registerNodeType<WaitForCentralControl>(
+            "WaitForCentralRecapture", std::ref(context), false);
         factory.registerNodeType<NavigatePatrolGoal>("NavigatePatrolGoal",
                                                      std::ref(context));
         factory.registerSimpleAction(
@@ -255,6 +294,13 @@ struct SkillExecutor::Impl {
                 if (!context.config.retreat_point)
                     return BT::NodeStatus::FAILURE;
                 context.goal = *context.config.retreat_point;
+                return BT::NodeStatus::SUCCESS;
+            });
+        factory.registerSimpleAction(
+            "SelectCentralGoal", [this](BT::TreeNode &) {
+                if (context.config.opening_route.size() != 3)
+                    return BT::NodeStatus::FAILURE;
+                context.goal = context.config.opening_route.back();
                 return BT::NodeStatus::SUCCESS;
             });
         factory.registerSimpleAction(
@@ -277,7 +323,9 @@ struct SkillExecutor::Impl {
         for (const auto &item : {std::pair{Skill::Hold, "hold.xml"},
                                  std::pair{Skill::Retreat, "retreat.xml"},
                                  std::pair{Skill::Pursue, "pursue.xml"},
-                                 std::pair{Skill::OpeningCapture, "opening_capture.xml"}}) {
+                                 std::pair{Skill::OpeningCapture, "opening_capture.xml"},
+                                 std::pair{Skill::DefendCentral, "defend_central.xml"},
+                                 std::pair{Skill::RecaptureCentral, "recapture_central.xml"}}) {
             other_trees.emplace(
                 item.first,
                 factory.createTreeFromFile((directory / item.second).string()));

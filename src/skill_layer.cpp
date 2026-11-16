@@ -26,9 +26,16 @@ ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
                                 world.enemy_confirmed && world.ammo > 0 &&
                                 world.hp_ratio > config.retreat_hp_ratio);
     mask.set(Skill::Retreat, world.navigation_available);
-    mask.set(Skill::OpeningCapture, config.opening_enabled &&
-                                        world.navigation_available &&
-                                        !world.main_zone_captured);
+    mask.set(Skill::OpeningCapture,
+             config.opening_enabled && world.navigation_available);
+    const bool zone_usable = central_zone_usable(
+        world.central_zone, now_ms, config.max_snapshot_age_ms);
+    mask.set(Skill::DefendCentral, config.opening_enabled &&
+                                        world.navigation_available && zone_usable &&
+                                        world.central_zone.controlled_by_ally);
+    mask.set(Skill::RecaptureCentral, config.opening_enabled &&
+                                           world.navigation_available && zone_usable &&
+                                           !world.central_zone.controlled_by_ally);
     return mask;
 }
 

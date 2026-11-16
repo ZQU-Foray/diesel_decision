@@ -15,6 +15,8 @@ enum class Skill : std::size_t {
     Pursue,
     Retreat,
     OpeningCapture,
+    DefendCentral,
+    RecaptureCentral,
     Count
 };
 
@@ -34,6 +36,26 @@ enum class RobotLifeState {
     Weak
 };
 
+struct CentralZoneObservation {
+    bool valid = false;
+    std::uint64_t timestamp_ms = 0; // 与本机 now_ms 同域的观测时间。
+    std::uint8_t ally_progress = 0; // 赛规 V1.0.0 §3.3.4：进度范围 0～5。
+    std::uint8_t enemy_progress = 0;
+    bool ally_activating = false;
+    bool enemy_activating = false;
+    bool controlled_by_ally = false;
+};
+
+/// 中央区观测必须独立新鲜；进度范围来自比赛规则 V1.0.0 §3.3.4。
+inline bool central_zone_usable(const CentralZoneObservation &zone,
+                                std::uint64_t now_ms,
+                                std::uint64_t max_age_ms)
+{
+    return zone.valid && zone.ally_progress <= 5 &&
+           zone.enemy_progress <= 5 && now_ms >= zone.timestamp_ms &&
+           now_ms - zone.timestamp_ms <= max_age_ms;
+}
+
 struct WorldSnapshot {
     bool valid = false;
     std::uint64_t timestamp_ms = 0; // 单调时钟时间戳，单位毫秒。
@@ -46,6 +68,7 @@ struct WorldSnapshot {
     bool enemy_confirmed = false; // 上游明确给出的敌我识别结果。
     bool emergency_stop = false;
     bool main_zone_captured = false; // 己方主控制区占领反馈；导航到达不能代替。
+    CentralZoneObservation central_zone; // 持续控制状态与开局占领锁存独立。
     std::optional<NavigationGoal> target_goal;
     std::uint64_t target_timestamp_ms = 0; // 与本机 now_ms 同域的目标接收时间。
 };
@@ -87,7 +110,10 @@ enum class DecisionReason {
     MatchNotRunning,
     RobotDead,
     RobotWeak,
-    OpeningCapturePending
+    OpeningCapturePending,
+    CentralZoneUnobserved,
+    CentralZoneDefending,
+    CentralZoneRecapture
 };
 
 /// 将原因转为稳定诊断文本；未知枚举值返回 Unknown。
@@ -132,6 +158,12 @@ constexpr const char *decision_reason_name(DecisionReason reason)
         return "RobotWeak";
     case DecisionReason::OpeningCapturePending:
         return "OpeningCapturePending";
+    case DecisionReason::CentralZoneUnobserved:
+        return "CentralZoneUnobserved";
+    case DecisionReason::CentralZoneDefending:
+        return "CentralZoneDefending";
+    case DecisionReason::CentralZoneRecapture:
+        return "CentralZoneRecapture";
     }
     return "Unknown";
 }
@@ -155,7 +187,7 @@ struct DecisionConfig {
 /// 每台机器人单独持有，由同一调用线程维护；新会话可重新构造以重置。
 struct DecisionState {
     bool retreat_active = false;
-    bool opening_complete = false; // 只由占领反馈置位；新对局显式重置。
+    bool opening_complete = false; // 占领确认与新鲜中央区控制同时成立才置位。
 };
 
 } // 命名空间 foray_decision

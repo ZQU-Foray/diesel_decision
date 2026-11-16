@@ -16,6 +16,14 @@ int32 ammo
 bool navigation_available
 # 由上游提供的己方主控制区占领反馈；到达导航点不代表占领。
 bool main_zone_captured
+# 中央区持续观测独立于开局占领反馈；进度为赛规 V1.0.0 §3.3.4 的 0～5。
+bool central_zone_valid
+builtin_interfaces/Time central_zone_stamp
+uint8 central_ally_progress
+uint8 central_enemy_progress
+bool central_ally_activating
+bool central_enemy_activating
+bool central_zone_controlled_by_ally
 bool enemy_visible
 bool enemy_confirmed
 bool emergency_stop

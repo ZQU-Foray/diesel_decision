@@ -62,13 +62,18 @@ void policy()
     w.navigation_available = true;
     w.timestamp_ms = 30;
     w.main_zone_captured = true;
-    check(run_decision(w, 30, state, c).skill == Skill::Pursue &&
+    check(run_decision(w, 30, state, c).skill == Skill::OpeningCapture &&
+              !state.opening_complete,
+          "capture flag alone must not complete opening");
+    w.central_zone = {true, 30, 5, 0, false, false, true};
+    check(run_decision(w, 30, state, c).skill == Skill::DefendCentral &&
               state.opening_complete,
           "capture feedback must finish opening");
     w.timestamp_ms = 40;
     w.main_zone_captured = false;
-    check(run_decision(w, 40, state, c).skill == Skill::Pursue,
-          "one-shot opening must not repeat during same match");
+    w.central_zone = {true, 40, 4, 3, false, true, false};
+    check(run_decision(w, 40, state, c).skill == Skill::RecaptureCentral,
+          "one-shot opening must switch to recapture after control is lost");
     w.match_phase = MatchPhase::Ended;
     w.timestamp_ms = 50;
     check(run_decision(w, 50, state, c).skill == Skill::Hold &&
@@ -105,9 +110,14 @@ void route_and_capture(const std::string &xml)
           "arriving at zone cannot substitute capture feedback");
     w = world(110);
     w.main_zone_captured = true;
+    check(executor.tick(opening, w, 110).phase == ExecutionPhase::Running,
+          "capture flag without fresh zone control must not finish opening");
+    w = world(120);
+    w.main_zone_captured = true;
+    w.central_zone = {true, 120, 5, 0, false, false, true};
     // 正常运行由策略层在收到反馈后切换技能；这里单独检查树的等待节点。
-    check(executor.tick(opening, w, 110).phase == ExecutionPhase::Idle,
-          "safety mask must reject completed opening intent");
+    check(executor.tick(opening, w, 120).phase == ExecutionPhase::Succeeded,
+          "fresh zone control must complete opening");
 }
 
 void interruption(const std::string &xml)

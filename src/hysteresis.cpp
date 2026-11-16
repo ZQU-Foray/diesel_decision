@@ -37,7 +37,10 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         state.retreat_active = false;
     }
 
-    if (world.main_zone_captured)
+    if (world.main_zone_captured &&
+        central_zone_usable(world.central_zone, now_ms,
+                            config.max_snapshot_age_ms) &&
+        world.central_zone.controlled_by_ally)
         state.opening_complete = true;
 
     if (!state.retreat_active) {
@@ -48,6 +51,18 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
                                DecisionReason::OpeningCapturePending}
                     : Decision{Skill::Hold,
                                DecisionReason::NavigationUnavailable};
+            return enforce_safety(world, mask, candidate, now_ms, config);
+        }
+        if (config.opening_enabled) {
+            if (!central_zone_usable(world.central_zone, now_ms,
+                                     config.max_snapshot_age_ms))
+                return {Skill::Hold, DecisionReason::CentralZoneUnobserved};
+            const Decision candidate =
+                world.central_zone.controlled_by_ally
+                    ? Decision{Skill::DefendCentral,
+                               DecisionReason::CentralZoneDefending}
+                    : Decision{Skill::RecaptureCentral,
+                               DecisionReason::CentralZoneRecapture};
             return enforce_safety(world, mask, candidate, now_ms, config);
         }
         return run_decision(world, now_ms, config);

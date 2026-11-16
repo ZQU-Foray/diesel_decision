@@ -52,6 +52,15 @@ Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
             return {Skill::Hold, DecisionReason::MaskedAction};
         }
         break;
+    case Skill::DefendCentral:
+    case Skill::RecaptureCentral:
+        if (!world.navigation_available ||
+            !central_zone_usable(world.central_zone, now_ms,
+                                 config.max_snapshot_age_ms) ||
+            world.central_zone.controlled_by_ally !=
+                (candidate.skill == Skill::DefendCentral))
+            return {Skill::Hold, DecisionReason::MaskedAction};
+        break;
     case Skill::Pursue:
         if (!world.navigation_available || !world.enemy_visible ||
             !world.enemy_confirmed || world.ammo <= 0 ||

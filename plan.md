@@ -173,9 +173,18 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 - [ ] 实现复活虚弱解除技能与测试；需修改当前 Weak 只允许 Hold 的安全门
 - [ ] 确定追击打断防守、受阻改道、低血量撤退与重新入场参数
 
+## P10 中央区持续控制与回占（开发中）
+
+- [x] 为中央区观测增加独立有效性、时间戳、双方进度/激活和己方控制状态
+- [x] 增加留守与失控回占意图、行为树和安全门检查
+- [x] 编写失控、过期、撤退、急停及导航取消的独立测试；ARM GCC 语法检查通过
+- [ ] Ubuntu 执行新增行为树测试与既有回归测试
+- [ ] Ubuntu 全新 p10 目录构建并通过 CTest 与 ROS 原型冒烟
+- [ ] 正式裁判状态映射和中央区点位由团队联调确定
+
 ## 当前 Agent State
 
-P9_SENTINEL_TASK_BOUNDARIES_DEFINED
+P10_CENTRAL_CONTROL_IN_PROGRESS
 
 ## Before Snapshot
 

@@ -31,6 +31,8 @@
 │   ├── retreat.xml         前往撤退点并等待恢复
 │   ├── pursue.xml          前往新鲜地图目标，不包含开火
 │   ├── opening_capture.xml 入口、出口、占领点与占领反馈等待
+│   ├── defend_central.xml 中央区留守与持续控制反馈
+│   ├── recapture_central.xml 失控后直达中央区并等待重新控制
 │   └── hold.xml            旧任务停止后的保持
 ├── src/
 │   ├── skill_layer.cpp     L5-b：动作前置条件、生命周期权限与 mask
@@ -52,6 +54,7 @@
 │   ├── patrol_test.cpp     导航反馈、有限重试、取消与调度测试
 │   ├── all_skills_test.cpp 当前技能、目标失效与恢复测试
 │   ├── opening_capture_test.cpp 开局优先级、路线、占领等待与中断测试
+│   ├── central_zone_test.cpp 中央区防守、失控回占、观测时效与取消测试
 │   ├── diesel_backend_test.cpp 地图、速度、取消与位姿过期测试
 │   ├── diesel_ros_runtime_test.py 隔离 ROS 域的导航速度与急停闭环冒烟
 │   └── ros_runtime_test.py Ubuntu 安装环境中的 ROS 消息链路测试
@@ -79,6 +82,8 @@ ROS 原型消息与 `config/decision.yaml` 增加占领字段和路线参数，�
 参数、消息字段及测试场景。`ammo` 目前仍作为追击许可的原型输入。
 2026-11-16 Ubuntu p9 的 7 组 CTest 与两项 ROS 冒烟测试已通过（用户截图）。
 2026-11-16 README 新增 2027 哨兵任务边界；此阶段未新增技能 XML。
+P10 新增两个中央区 XML 与独立测试；`types.hpp` 和 `PrototypeWorld.msg` 增加
+中央区进度、激活、控制及独立时间戳，策略层在开局完成后选择防守或回占。
 
 ## 记录约束
 

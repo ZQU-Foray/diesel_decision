@@ -19,6 +19,10 @@ const char *skill_name(Skill skill)
         return "Retreat";
     case Skill::OpeningCapture:
         return "OpeningCapture";
+    case Skill::DefendCentral:
+        return "DefendCentral";
+    case Skill::RecaptureCentral:
+        return "RecaptureCentral";
     case Skill::Count:
         return "Invalid";
     }

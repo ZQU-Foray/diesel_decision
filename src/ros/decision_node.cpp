@@ -40,6 +40,10 @@ const char *skill_text(Skill skill)
         return "Pursue";
     case Skill::OpeningCapture:
         return "OpeningCapture";
+    case Skill::DefendCentral:
+        return "DefendCentral";
+    case Skill::RecaptureCentral:
+        return "RecaptureCentral";
     default:
         return "Invalid";
     }
@@ -292,6 +296,19 @@ class DecisionNode : public rclcpp::Node {
             world.navigation_available &= diesel_navigation_.ready(now_ms);
 #endif
         world.main_zone_captured = latest_.main_zone_captured;
+        const double zone_age = age_ms(latest_.central_zone_stamp);
+        if (latest_.central_zone_valid && zone_age >= 0 &&
+            zone_age <= policy_.max_snapshot_age_ms &&
+            static_cast<double>(now_ms) >= zone_age) {
+            auto &zone = world.central_zone;
+            zone.valid = true;
+            zone.timestamp_ms = now_ms - static_cast<std::uint64_t>(zone_age);
+            zone.ally_progress = latest_.central_ally_progress;
+            zone.enemy_progress = latest_.central_enemy_progress;
+            zone.ally_activating = latest_.central_ally_activating;
+            zone.enemy_activating = latest_.central_enemy_activating;
+            zone.controlled_by_ally = latest_.central_zone_controlled_by_ally;
+        }
         world.enemy_visible = latest_.enemy_visible;
         world.enemy_confirmed = latest_.enemy_confirmed;
         world.emergency_stop = latest_.emergency_stop;
