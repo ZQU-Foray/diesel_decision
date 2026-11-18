@@ -2,6 +2,25 @@
 
 ## Decision
 
+Date: 2026-11-18
+
+Context: 用户确认哨兵主要在中央区占领、防守并对敌输出。接口草案写入时
+自瞄仓尚未克隆；随后已在本地检查 `foray_auto_aim` 的 `dev` 分支。
+
+Decision: 先在 README 和 integration.md 定义留守与输出并行的边界。
+决策器只提供高层搜索/跟踪或目标偏好意图；自瞄反馈目标状态与健康度，
+发射许可由独立火控安全链判定。现阶段不新增未确认的 ROS 话题、协议字段
+或直接开火动作，也不让 `Pursue` 默认抢占中央区控制任务。
+
+Validation: 对照当前 `WorldSnapshot`、`PrototypeDecision` 与对接清单确认
+现有接口只有目标导航与诊断输出，没有自瞄/发射契约。自瞄 dev 版提供
+`AimPipelineResult.snapshot` 和 `NativeControlFeedback` 的 C++ 接口，但未提供决策器
+可直接订阅的 ROS 节点，且控制环仅发送云台有效位，不发送发射命令。
+本地自瞄包依赖 `diesel_platform_core`，本地平台仓为 `foray_platform`，
+直接联合构建前需由维护者对齐包/目标名。本条未修改运行代码。
+
+## Decision
+
 Date: 2026-11-16
 
 Context: 用户补充本队哨兵不上台，另外两个非中央控制区有台阶；哨兵主要负责
