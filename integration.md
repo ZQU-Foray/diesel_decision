@@ -40,6 +40,11 @@
   `AimPipelineResult.snapshot` 可提供单目标世界系轨迹、置信度与单调时间戳；
   `NativeControlFeedback` 提供链路/控制健康状态，但不代表电机已执行。
 - 当前自瞄仓只有 C++ 后端库，没有决策器可直接订阅的 ROS 状态节点或发射接口。
+- 2026-11-18 用户 Ubuntu 截图显示自瞄后端 CTest 13/13 通过；平台核心测试
+  不在截图范围内。`WorldSnapshotData` 的 `armor_id` 是装甲板号，不是敌我身份；
+  `xyz_world` 也不能在没有坐标系映射约定时直接作为本仓 `map` 导航目标。
+- 对接前须由态势/视觉装配层补敌我确认、目标失效和 world→map 的变换定义；
+  独立源时间戳必须保留，不能仅用 ROS 接收时刻覆盖。
 - 已按 GitHub 当前 `diesel_platform` dev（`58e617f`）复核：其
   `src/diesel_platform_core` 提供 `diesel_platform_core` CMake 包和
   `diesel_platform::link` 导出目标，与自瞄 dev 的依赖名一致。

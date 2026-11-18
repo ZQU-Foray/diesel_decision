@@ -4,6 +4,21 @@
 
 Date: 2026-11-18
 
+Context: 用户在 Ubuntu 完成平台/自瞄联合构建命令后的截图显示自瞄后端
+CTest 13/13 通过。现有自瞄 `WorldSnapshotData` 含单目标世界系轨迹、装甲板号、
+置信度、跟踪状态和单调时间戳；本仓 Pursue 需要地图目标及明确敌我确认。
+
+Decision: 记录自瞄离线测试结果，但不将装甲板号推断为敌我身份，
+也不在缺少 world→map 变换约定时填充导航目标。先与视觉/态势装配层确认
+敌我、坐标系、源失效语义，再实现边界适配与 ROS 测试。
+
+Validation: 截图显示自瞄 CTest 13/13；没有显示平台核心 CTest 完整结果，
+也不证明 ROS 自瞄节点或发射链路已接通。
+
+## Decision
+
+Date: 2026-11-18
+
 Context: 用户指出 `foray_platform` 已改为 `diesel_platform`。先前检查只比较
 旧本地 `foray_platform` 副本与新自瞄仓，因此误判平台依赖名不匹配。
 

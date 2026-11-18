@@ -91,6 +91,7 @@ P10 新增两个中央区 XML 与独立测试；`types.hpp` 和 `PrototypeWorld.
 尚无自瞄相关源文件或新目录。
 同日克隆并审阅外部 `foray_auto_aim` dev；本仓目录结构未改变。
 同日按当前 `diesel_platform` dev 更正旧平台副本造成的依赖名误判；本仓无代码变动。
+同日用户 Ubuntu 截图确认自瞄后端 13 组 CTest 通过；本仓目录未变。
 
 ## 记录约束
 
