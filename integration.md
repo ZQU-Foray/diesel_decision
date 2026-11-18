@@ -40,8 +40,11 @@
   `AimPipelineResult.snapshot` 可提供单目标世界系轨迹、置信度与单调时间戳；
   `NativeControlFeedback` 提供链路/控制健康状态，但不代表电机已执行。
 - 当前自瞄仓只有 C++ 后端库，没有决策器可直接订阅的 ROS 状态节点或发射接口。
-- 其 CMake 依赖 `diesel_platform_core`，本地平台仓导出 `foray_platform`；
-  包/目标名对齐前不能把两仓视作已经完成可编译集成。
+- 已按 GitHub 当前 `diesel_platform` dev（`58e617f`）复核：其
+  `src/diesel_platform_core` 提供 `diesel_platform_core` CMake 包和
+  `diesel_platform::link` 导出目标，与自瞄 dev 的依赖名一致。
+  先前拿旧本地 `foray_platform` 副本比较得出的名称冲突结论已撤回。
+  这仅确认源码契约一致，Ubuntu 联合构建与运行仍待验证。
 - 留守中央区与输出伤害可同时发生；导航技能切换不应直接切断或授权自瞄发射。
 - 决策拟输出的仅是目标搜索/跟踪使能、目标偏好等高层意图；不输出扳机命令。
 - 自瞄拟反馈目标 ID、敌我确认、目标锁定/丢失、模块健康和各自源时间戳。

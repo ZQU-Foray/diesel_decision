@@ -4,6 +4,21 @@
 
 Date: 2026-11-18
 
+Context: 用户指出 `foray_platform` 已改为 `diesel_platform`。先前检查只比较
+旧本地 `foray_platform` 副本与新自瞄仓，因此误判平台依赖名不匹配。
+
+Decision: 以 GitHub 当前 `diesel_platform` dev 为依据复核，确认
+`src/diesel_platform_core` 定义 `diesel_platform_core` 包，并导出
+`diesel_platform::link`；两者与自瞄 dev 的 `find_package` 和链接目标一致。
+保留旧目录作为历史副本，不修改或删除；后续集成以新仓为准。
+
+Validation: 已克隆 `diesel_platform` dev（`58e617f`）并核对 CMake/包文件；
+名称层面的阻碍不存在。Ubuntu 联合构建与运行尚未执行。
+
+## Decision
+
+Date: 2026-11-18
+
 Context: 用户确认哨兵主要在中央区占领、防守并对敌输出。接口草案写入时
 自瞄仓尚未克隆；随后已在本地检查 `foray_auto_aim` 的 `dev` 分支。
 
@@ -16,8 +31,8 @@ Validation: 对照当前 `WorldSnapshot`、`PrototypeDecision` 与对接清单�
 现有接口只有目标导航与诊断输出，没有自瞄/发射契约。自瞄 dev 版提供
 `AimPipelineResult.snapshot` 和 `NativeControlFeedback` 的 C++ 接口，但未提供决策器
 可直接订阅的 ROS 节点，且控制环仅发送云台有效位，不发送发射命令。
-本地自瞄包依赖 `diesel_platform_core`，本地平台仓为 `foray_platform`，
-直接联合构建前需由维护者对齐包/目标名。本条未修改运行代码。
+此处曾以旧本地 `foray_platform` 副本误判包/目标名冲突；上方 2026-11-18
+更正条目已按当前 `diesel_platform` dev 核对。此条未修改运行代码。
 
 ## Decision
 
