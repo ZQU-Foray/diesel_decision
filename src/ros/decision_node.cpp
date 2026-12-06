@@ -3,6 +3,7 @@
 #include "diesel/decision/mock_navigation.hpp"
 #include "diesel/decision/skill_executor.hpp"
 #include "diesel/decision/state_estimator.hpp"
+#include "diesel/decision/trace_logger.hpp"
 #include "diesel_decision/msg/prototype_decision.hpp"
 #include "diesel_decision/msg/prototype_world.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
@@ -406,6 +407,13 @@ class DecisionNode : public rclcpp::Node {
         }
 #endif
 
+        const auto trace_path =
+            declare_parameter<std::string>("trace_log_path", "");
+        if (!trace_path.empty() && !trace_logger_.open(trace_path)) {
+            throw std::invalid_argument("unable to open trace_log_path: " +
+                                        trace_path);
+        }
+
         const auto default_tree =
             ament_index_cpp::get_package_share_directory("diesel_decision") +
             "/behavior_trees/sentry_main.xml";
@@ -622,6 +630,7 @@ class DecisionNode : public rclcpp::Node {
         state_.tunnel_bypass_active = recovery_.should_bypass_tunnel();
 
         const auto decision = run_decision(world, now_ms, state_, policy_);
+        const auto mask = compute_action_mask(world, state_, now_ms, policy_);
         const auto dispatch = recovery_.filter(decision, now_ms);
         const auto execution = executor_->tick(dispatch, world, now_ms);
 #ifdef DIESEL_HAS_NAV_ENGINE
@@ -635,6 +644,23 @@ class DecisionNode : public rclcpp::Node {
         }
 #endif
         recovery_.observe(execution, now_ms);
+
+        if (trace_logger_.is_open()) {
+            DecisionTraceEntry entry;
+            entry.now_ms = now_ms;
+            entry.world_stamp_ms = world.timestamp_ms;
+            entry.central_zone_stamp_ms = world.central_zone.timestamp_ms;
+            entry.pose_stamp_ms = world.pose_timestamp_ms;
+            entry.world = world;
+            entry.mask = mask;
+            entry.candidate = decision;
+            entry.dispatched = dispatch;
+            entry.state = state_;
+            entry.execution_phase = phase_text(execution.phase);
+            entry.execution_detail = execution.detail;
+            entry.skill_failures = recovery_.failures(decision.skill);
+            trace_logger_.write(entry);
+        }
 
         PrototypeDecisionMsg output;
         output.header.stamp = ros_now;
@@ -673,6 +699,7 @@ class DecisionNode : public rclcpp::Node {
     DecisionConfig policy_;
     DecisionState state_;
     FailureRecovery recovery_;
+    DecisionTraceLogger trace_logger_;
     RobotLifeState prev_life_state_ = RobotLifeState::Unknown;
     PrototypeWorldMsg latest_;
     bool received_ = false;

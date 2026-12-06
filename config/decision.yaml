@@ -49,3 +49,5 @@ diesel_decision_node:
     failure_max_cooldown_ms: 8000
     failure_window_ms: 20000
     tunnel_bypass_after_failures: 2
+    # 结构化 JSONL 决策黑匣子路径（留空默认关闭，开启后每周期写一行便于离线回放）。
+    trace_log_path: ""

@@ -30,6 +30,7 @@ add_library(diesel_decision_core
     src/skill_layer.cpp
     src/state_estimator.cpp
     src/tactical_layer.cpp
+    src/trace_logger.cpp
 )
 target_compile_features(diesel_decision_core PUBLIC cxx_std_17)
 target_include_directories(diesel_decision_core PUBLIC
@@ -95,6 +96,9 @@ if(BUILD_TESTING)
     add_executable(diesel_battle_sim_test test/battle_sim_test.cpp)
     target_link_libraries(diesel_battle_sim_test PRIVATE diesel_battle_sim)
     add_test(NAME diesel_battle_sim_test COMMAND diesel_battle_sim_test)
+    add_executable(diesel_trace_logger_test test/trace_logger_test.cpp)
+    target_link_libraries(diesel_trace_logger_test PRIVATE diesel_battle_sim)
+    add_test(NAME diesel_trace_logger_test COMMAND diesel_trace_logger_test)
 endif()
 
 if(DIESEL_BUILD_SKILLS)
