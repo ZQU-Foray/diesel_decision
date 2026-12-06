@@ -9,7 +9,8 @@ using namespace foray_decision;
 int main(int argc, char **argv)
 {
     if (argc != 2) {
-        std::cerr << "Usage: foray_patrol_demo /absolute/path/patrol.xml\n";
+        std::cerr
+            << "Usage: foray_patrol_demo /absolute/path/sentry_main.xml\n";
         return 1;
     }
     try {

@@ -27,6 +27,10 @@ int main()
         backend.poll(50);
         if (!(backend.command().vx > 0.))
             throw std::runtime_error("controller did not produce motion");
+        // 运行中收到地图重发不应粗暴取消正在执行的导航。
+        if (backend.set_map(map) ||
+            backend.status() != NavigationStatus::Running)
+            throw std::runtime_error("running map republish canceled goal");
         backend.cancel(50);
         if (backend.status() != NavigationStatus::Canceled ||
             backend.command().vx != 0. || backend.command().vy != 0.)

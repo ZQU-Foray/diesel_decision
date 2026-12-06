@@ -20,6 +20,13 @@ class DieselNavigationBackend final : public NavigationBackend {
     void invalidate_map();
     /// 位姿与时间戳使用同一单调时钟域；单位为毫秒。
     void set_pose(const diesel::nav::Pose2 &pose, std::uint64_t now_ms);
+    /// 设置位姿看门狗超时（毫秒），与配置参数联动，禁止硬编码。
+    void set_pose_max_age_ms(std::uint64_t max_age_ms)
+    {
+        if (max_age_ms > 0) {
+            pose_max_age_ms_ = max_age_ms;
+        }
+    }
     bool ready(std::uint64_t now_ms) const;
     bool start(const NavigationGoal &goal, std::uint64_t now_ms) override;
     void poll(std::uint64_t now_ms) override;
@@ -36,6 +43,7 @@ class DieselNavigationBackend final : public NavigationBackend {
     diesel::nav::NavError error_{diesel::nav::NavError::kNone};
     NavigationStatus status_{NavigationStatus::Idle};
     std::uint64_t pose_ms_{0};
+    std::uint64_t pose_max_age_ms_{250};
     std::uint64_t last_poll_ms_{0};
     bool has_map_{false};
     bool has_pose_{false};

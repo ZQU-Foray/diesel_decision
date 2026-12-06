@@ -29,13 +29,7 @@
 │   └── skill_executor.hpp  技能生命周期与执行报告
 │   └── diesel_navigation_backend.hpp  可选导航 dev 核心适配器
 ├── behavior_trees/
-│   ├── patrol.xml          巡逻流程与有限重试
-│   ├── retreat.xml         前往撤退点并等待恢复
-│   ├── pursue.xml          前往新鲜地图目标，不包含开火
-│   ├── opening_capture.xml 入口、出口、占领点与占领反馈等待
-│   ├── defend_central.xml 中央区留守与持续控制反馈
-│   ├── recapture_central.xml 失控后直达中央区并等待重新控制
-│   └── hold.xml            旧任务停止后的保持
+│   └── sentry_main.xml     统一 ReactiveFallback 主行为树 + Blackboard + 8 个子技能树（支持 Groot2）
 ├── src/
 │   ├── skill_layer.cpp     L5-b：动作前置条件、虚弱解封与2027短距前压同源mask
 │   ├── tactical_layer.cpp  L5-a：统一6态动态效用评分与4通道正交意图生成

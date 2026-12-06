@@ -2,6 +2,7 @@
 #include "foray_decision/mock_navigation.hpp"
 #include "foray_decision/skill_executor.hpp"
 
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -164,6 +165,54 @@ void capture_timeout(const std::string &xml)
               ExecutionPhase::Failed,
           "missing capture feedback must time out");
 }
+void resume_bypass_and_blue_mirror(const std::string &xml)
+{
+    MockNavigation nav(10);
+    nav.enqueue({MockOutcome::Succeed, 10});
+    nav.enqueue({MockOutcome::Succeed, 10});
+    nav.enqueue({MockOutcome::Succeed, 10});
+    DecisionConfig policy_config;
+    policy_config.opening_enabled = true;
+    SkillExecutorConfig cfg = executor_config();
+    cfg.opening_route = {{"map", 3.0, 7.4, 0.0},
+                         {"map", 4.2, 7.4, 0.0},
+                         {"map", 6.0, 4.0, 0.0}};
+    SkillExecutor executor(nav, cfg, xml, policy_config);
+
+    // 1. 断点续行：机器人已越过隧道出口靠近中央区 -> 直接跳过入口/出口奔赴占领点。
+    auto w = world(0);
+    w.pose_valid = true;
+    w.pose_timestamp_ms = 0;
+    w.robot_pose = NavigationGoal{"map", 5.5, 4.2, 0.0};
+    const Decision opening{Skill::OpeningCapture,
+                           DecisionReason::OpeningCapturePending};
+    check(executor.tick(opening, w, 0).phase == ExecutionPhase::Running &&
+              nav.goals().size() == 1 && nav.goals()[0].x == 6.0,
+          "breakpoint resume near central zone must skip tunnel entry");
+
+    // 2. 切 Hold 后以 TunnelBypassed 进入 -> 即使无定位也跳过隧道直达占领点。
+    executor.tick({Skill::Hold, DecisionReason::RecoveryCooldown}, world(10),
+                  10);
+    executor.tick({Skill::Hold, DecisionReason::RecoveryCooldown}, world(20),
+                  20);
+    const Decision bypass{Skill::OpeningCapture,
+                          DecisionReason::TunnelBypassed};
+    check(executor.tick(bypass, world(30), 30).phase ==
+                  ExecutionPhase::Running &&
+              nav.goals().size() == 2 && nav.goals()[1].x == 6.0,
+          "tunnel bypass must target central zone directly");
+
+    // 3. 蓝方（robot_id=107）自动将红方入口 (3.0, 7.4) 镜像为 (9.0, 0.6)。
+    executor.tick({Skill::Hold, DecisionReason::Selected}, world(40), 40);
+    executor.tick({Skill::Hold, DecisionReason::Selected}, world(50), 50);
+    auto blue_w = world(60);
+    blue_w.hardware.team_side = TeamSide::Blue;
+    check(executor.tick(opening, blue_w, 60).phase == ExecutionPhase::Running &&
+              nav.goals().size() == 3 &&
+              std::fabs(nav.goals()[2].x - 9.0) < 1e-6 &&
+              std::fabs(nav.goals()[2].y - 0.6) < 1e-6,
+          "blue team must automatically mirror opening entry around (6,4)");
+}
 } // 匿名命名空间
 
 int main(int argc, char **argv)
@@ -175,6 +224,7 @@ int main(int argc, char **argv)
         route_and_capture(argv[1]);
         interruption(argv[1]);
         capture_timeout(argv[1]);
+        resume_bypass_and_blue_mirror(argv[1]);
         std::cout << "opening_capture_test: PASS\n";
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

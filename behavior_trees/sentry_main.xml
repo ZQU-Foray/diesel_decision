@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root BTCPP_format="4" main_tree_to_execute="SentryMain">
+  <!-- 2027 RMUL 3V3 哨兵统一主行为树：单主树 ReactiveFallback + 黑板端口，支持 Groot2 调试 -->
+  <BehaviorTree ID="SentryMain">
+    <ReactiveFallback name="SkillDispatch">
+      <ReactiveSequence name="HoldBranch">
+        <RequestedSkillIs expected="Hold" current="{requested_skill}"/>
+        <SubTree ID="SubHold" _autoremap="true"/>
+      </ReactiveSequence>
+      <ReactiveSequence name="RecoverWeaknessBranch">
+        <RequestedSkillIs expected="RecoverWeakness" current="{requested_skill}"/>
+        <SubTree ID="SubRecoverWeakness" _autoremap="true"/>
+      </ReactiveSequence>
+      <ReactiveSequence name="RetreatBranch">
+        <RequestedSkillIs expected="Retreat" current="{requested_skill}"/>
+        <SubTree ID="SubRetreat" _autoremap="true"/>
+      </ReactiveSequence>
+      <ReactiveSequence name="OpeningCaptureBranch">
+        <RequestedSkillIs expected="OpeningCapture" current="{requested_skill}"/>
+        <SubTree ID="SubOpeningCapture" _autoremap="true"/>
+      </ReactiveSequence>
+      <ReactiveSequence name="RecaptureCentralBranch">
+        <RequestedSkillIs expected="RecaptureCentral" current="{requested_skill}"/>
+        <SubTree ID="SubRecaptureCentral" _autoremap="true"/>
+      </ReactiveSequence>
+      <ReactiveSequence name="DefendCentralBranch">
+        <RequestedSkillIs expected="DefendCentral" current="{requested_skill}"/>
+        <SubTree ID="SubDefendCentral" _autoremap="true"/>
+      </ReactiveSequence>
+      <ReactiveSequence name="PursueBranch">
+        <RequestedSkillIs expected="Pursue" current="{requested_skill}"/>
+        <SubTree ID="SubPursue" _autoremap="true"/>
+      </ReactiveSequence>
+      <ReactiveSequence name="PatrolBranch">
+        <RequestedSkillIs expected="Patrol" current="{requested_skill}"/>
+        <SubTree ID="SubPatrol" _autoremap="true"/>
+      </ReactiveSequence>
+    </ReactiveFallback>
+  </BehaviorTree>
+
+  <!-- 调度器先确认旧导航终止，再执行保持 -->
+  <BehaviorTree ID="SubHold">
+    <AlwaysSuccess/>
+  </BehaviorTree>
+
+  <!-- 2027 赛规 §3.3.2.2：复活虚弱顶 30s 无敌回己方补给区刷卡解虚弱并回满血再出山 -->
+  <BehaviorTree ID="SubRecoverWeakness">
+    <Sequence name="RecoverWeaknessSeq">
+      <NavigationAvailable/>
+      <SelectSupplyGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      <RetryUntilSuccessful num_attempts="3">
+        <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      </RetryUntilSuccessful>
+      <WaitForWeaknessCleared/>
+    </Sequence>
+  </BehaviorTree>
+
+  <!-- 低血量或高威胁撤退回己方补给区，回满血（100%）再出山 -->
+  <BehaviorTree ID="SubRetreat">
+    <Sequence name="RetreatSeq">
+      <NavigationAvailable/>
+      <SelectSupplyGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      <RetryUntilSuccessful num_attempts="3">
+        <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      </RetryUntilSuccessful>
+      <WaitForRecovery/>
+    </Sequence>
+  </BehaviorTree>
+
+  <!-- 开局穿隧道抢中央区：支持断点续行、单段有限重试与隧道受阻切绕外路直达 -->
+  <BehaviorTree ID="SubOpeningCapture">
+    <Sequence name="OpeningCaptureSeq">
+      <NavigationAvailable/>
+      <Fallback name="OpeningLeg0">
+        <OpeningStepDone step="0"/>
+        <Sequence>
+          <SelectOpeningGoal step="0" frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+          <RetryUntilSuccessful num_attempts="3">
+            <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+          </RetryUntilSuccessful>
+          <AdvanceOpeningGoal step="0"/>
+        </Sequence>
+      </Fallback>
+      <Fallback name="OpeningLeg1">
+        <OpeningStepDone step="1"/>
+        <Sequence>
+          <SelectOpeningGoal step="1" frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+          <RetryUntilSuccessful num_attempts="3">
+            <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+          </RetryUntilSuccessful>
+          <AdvanceOpeningGoal step="1"/>
+        </Sequence>
+      </Fallback>
+      <Fallback name="OpeningLeg2">
+        <OpeningStepDone step="2"/>
+        <Sequence>
+          <SelectOpeningGoal step="2" frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+          <RetryUntilSuccessful num_attempts="3">
+            <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+          </RetryUntilSuccessful>
+          <AdvanceOpeningGoal step="2"/>
+        </Sequence>
+      </Fallback>
+      <WaitForCapture/>
+    </Sequence>
+  </BehaviorTree>
+
+  <!-- 中央区失控后直接回占，等待己方控制反馈 -->
+  <BehaviorTree ID="SubRecaptureCentral">
+    <Sequence name="RecaptureCentralSeq">
+      <NavigationAvailable/>
+      <SelectCentralGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      <RetryUntilSuccessful num_attempts="3">
+        <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      </RetryUntilSuccessful>
+      <WaitForCentralRecapture/>
+    </Sequence>
+  </BehaviorTree>
+
+  <!-- 中央区驻守：支持离区自动拉回与圈内候选点轮换躲 42mm -->
+  <BehaviorTree ID="SubDefendCentral">
+    <Sequence name="DefendCentralSeq">
+      <NavigationAvailable/>
+      <SelectCentralDefendGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      <RetryUntilSuccessful num_attempts="3">
+        <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      </RetryUntilSuccessful>
+      <MaintainCentralControl/>
+    </Sequence>
+  </BehaviorTree>
+
+  <!-- 有条件短距前压 / 通用追击：仅导航，不直接授权开火 -->
+  <BehaviorTree ID="SubPursue">
+    <Sequence name="PursueSeq">
+      <NavigationAvailable/>
+      <SelectPursuitGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      <RetryUntilSuccessful num_attempts="3">
+        <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      </RetryUntilSuccessful>
+    </Sequence>
+  </BehaviorTree>
+
+  <!-- 通用原型循环巡逻（opening_enabled=false 时使用） -->
+  <BehaviorTree ID="SubPatrol">
+    <Sequence name="PatrolSeq">
+      <NavigationAvailable/>
+      <SelectPatrolGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      <RetryUntilSuccessful num_attempts="3">
+        <NavigateToGoal frame="{goal_frame}" x="{goal_x}" y="{goal_y}" yaw="{goal_yaw}"/>
+      </RetryUntilSuccessful>
+      <AdvancePatrolGoal/>
+    </Sequence>
+  </BehaviorTree>
+</root>

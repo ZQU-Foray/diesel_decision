@@ -1,17 +1,23 @@
 #include "foray_decision/skill_executor.hpp"
+#include "foray_decision/state_estimator.hpp"
 
 #include <behaviortree_cpp/action_node.h>
 #include <behaviortree_cpp/bt_factory.h>
+#include <behaviortree_cpp/condition_node.h>
 
 #include <cmath>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace foray_decision {
 namespace {
+
+constexpr double kFullHpEps = 1e-6;
+// 开局断点续行时允许直接跳往出口/占领点的接近阈值（米，原型标定值）。
+constexpr double kOpeningResumeProximityM = 1.5;
 
 struct ExecutionContext {
     NavigationBackend &navigation;
@@ -23,12 +29,19 @@ struct ExecutionContext {
     std::uint64_t now_ms = 0;
     std::size_t index = 0;
     std::size_t opening_index = 0;
+    std::size_t defend_index = 0;
     NavigationGoal goal;
     WorldSnapshot world;
     DecisionConfig policy;
     bool available = false;
     bool cancel_requested = false;
     std::uint64_t cancel_started_ms = 0;
+
+    NavigationGoal to_map_goal(const NavigationGoal &canonical_goal) const
+    {
+        return from_canonical_pose(canonical_goal, world.hardware.team_side,
+                                   policy.field_length_m, policy.field_width_m);
+    }
 
     void request_cancel()
     {
@@ -55,10 +68,239 @@ bool valid_goal(const NavigationGoal &goal, const std::string &frame)
            std::isfinite(goal.y) && std::isfinite(goal.yaw);
 }
 
-class WaitForState : public BT::StatefulActionNode {
+double distance_xy(const NavigationGoal &a, const NavigationGoal &b)
+{
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+std::size_t select_opening_resume_index(const ExecutionContext &c,
+                                        DecisionReason reason)
+{
+    if (c.config.opening_route.size() != 3) {
+        return 0;
+    }
+    // 隧道连续受阻切绕外路时，直接跳过隧道入口/出口，直达中央区占领点。
+    if (reason == DecisionReason::TunnelBypassed) {
+        return 2;
+    }
+    const bool pose_fresh = channel_fresh(
+        c.world.pose_valid && c.world.robot_pose.has_value(),
+        c.world.pose_timestamp_ms, c.now_ms, c.policy.max_pose_age_ms);
+    if (!pose_fresh) {
+        return 0;
+    }
+    const NavigationGoal canonical_pose = to_canonical_pose(
+        *c.world.robot_pose, c.world.hardware.team_side,
+        c.policy.field_length_m, c.policy.field_width_m);
+    const double d_entry = distance_xy(canonical_pose, c.config.opening_route[0]);
+    const double d_exit = distance_xy(canonical_pose, c.config.opening_route[1]);
+    const double d_zone = distance_xy(canonical_pose, c.config.opening_route[2]);
+
+    // 已接近中央区或明显越过隧道出口：直接续跑到占领点，避免掉头回入口。
+    if (d_zone <= d_exit || d_exit <= kOpeningResumeProximityM) {
+        return d_zone <= d_exit ? 2 : 1;
+    }
+    if (d_exit < d_entry) {
+        return 1;
+    }
+    return 0;
+}
+
+class RequestedSkillIs : public BT::ConditionNode {
   public:
-    WaitForState(const std::string &name, const BT::NodeConfig &config,
-                 ExecutionContext &context)
+    RequestedSkillIs(const std::string &name, const BT::NodeConfig &config)
+        : BT::ConditionNode(name, config)
+    {
+    }
+    static BT::PortsList providedPorts()
+    {
+        return {BT::InputPort<std::string>("expected"),
+                BT::InputPort<std::string>("current")};
+    }
+    BT::NodeStatus tick() override
+    {
+        const auto expected = getInput<std::string>("expected");
+        const auto current = getInput<std::string>("current");
+        if (!expected || !current) {
+            return BT::NodeStatus::FAILURE;
+        }
+        return *expected == *current ? BT::NodeStatus::SUCCESS
+                                     : BT::NodeStatus::FAILURE;
+    }
+};
+
+class OpeningStepDone : public BT::ConditionNode {
+  public:
+    OpeningStepDone(const std::string &name, const BT::NodeConfig &config,
+                    ExecutionContext &context)
+        : BT::ConditionNode(name, config), context_(context)
+    {
+    }
+    static BT::PortsList providedPorts() { return {BT::InputPort<int>("step")}; }
+    BT::NodeStatus tick() override
+    {
+        const auto step = getInput<int>("step");
+        if (!step || *step < 0) {
+            return BT::NodeStatus::FAILURE;
+        }
+        return context_.opening_index > static_cast<std::size_t>(*step)
+                   ? BT::NodeStatus::SUCCESS
+                   : BT::NodeStatus::FAILURE;
+    }
+
+  private:
+    ExecutionContext &context_;
+};
+
+class SelectGoalBase : public BT::SyncActionNode {
+  public:
+    SelectGoalBase(const std::string &name, const BT::NodeConfig &config,
+                   ExecutionContext &context)
+        : BT::SyncActionNode(name, config), context_(context)
+    {
+    }
+    static BT::PortsList providedPorts()
+    {
+        return {BT::OutputPort<std::string>("frame"),
+                BT::OutputPort<double>("x"), BT::OutputPort<double>("y"),
+                BT::OutputPort<double>("yaw")};
+    }
+
+  protected:
+    BT::NodeStatus publish_goal(const NavigationGoal &map_goal)
+    {
+        context_.goal = map_goal;
+        setOutput("frame", map_goal.frame_id);
+        setOutput("x", map_goal.x);
+        setOutput("y", map_goal.y);
+        setOutput("yaw", map_goal.yaw);
+        return BT::NodeStatus::SUCCESS;
+    }
+
+    ExecutionContext &context_;
+};
+
+class SelectPatrolGoal : public SelectGoalBase {
+  public:
+    using SelectGoalBase::SelectGoalBase;
+    BT::NodeStatus tick() override
+    {
+        if (context_.config.patrol_points.empty()) {
+            return BT::NodeStatus::FAILURE;
+        }
+        return publish_goal(
+            context_.to_map_goal(context_.config.patrol_points.at(context_.index)));
+    }
+};
+
+class SelectSupplyGoal : public SelectGoalBase {
+  public:
+    using SelectGoalBase::SelectGoalBase;
+    BT::NodeStatus tick() override
+    {
+        if (!context_.config.retreat_point) {
+            return BT::NodeStatus::FAILURE;
+        }
+        return publish_goal(context_.to_map_goal(*context_.config.retreat_point));
+    }
+};
+
+class SelectOpeningGoal : public SelectGoalBase {
+  public:
+    using SelectGoalBase::SelectGoalBase;
+    static BT::PortsList providedPorts()
+    {
+        return {BT::InputPort<int>("step"),
+                BT::OutputPort<std::string>("frame"),
+                BT::OutputPort<double>("x"), BT::OutputPort<double>("y"),
+                BT::OutputPort<double>("yaw")};
+    }
+    BT::NodeStatus tick() override
+    {
+        const auto step = getInput<int>("step");
+        if (!step || *step < 0 ||
+            static_cast<std::size_t>(*step) >=
+                context_.config.opening_route.size()) {
+            return BT::NodeStatus::FAILURE;
+        }
+        return publish_goal(context_.to_map_goal(
+            context_.config.opening_route[static_cast<std::size_t>(*step)]));
+    }
+};
+
+class SelectCentralGoal : public SelectGoalBase {
+  public:
+    using SelectGoalBase::SelectGoalBase;
+    BT::NodeStatus tick() override
+    {
+        if (context_.config.opening_route.size() != 3) {
+            return BT::NodeStatus::FAILURE;
+        }
+        return publish_goal(context_.to_map_goal(context_.config.opening_route.back()));
+    }
+};
+
+class SelectCentralDefendGoal : public SelectGoalBase {
+  public:
+    using SelectGoalBase::SelectGoalBase;
+    BT::NodeStatus tick() override
+    {
+        if (!context_.config.central_defend_points.empty()) {
+            const std::size_t idx =
+                context_.defend_index %
+                context_.config.central_defend_points.size();
+            return publish_goal(
+                context_.to_map_goal(context_.config.central_defend_points[idx]));
+        }
+        if (context_.config.opening_route.size() != 3) {
+            return BT::NodeStatus::FAILURE;
+        }
+        return publish_goal(context_.to_map_goal(context_.config.opening_route.back()));
+    }
+};
+
+class SelectPursuitGoal : public SelectGoalBase {
+  public:
+    using SelectGoalBase::SelectGoalBase;
+    BT::NodeStatus tick() override
+    {
+        if (!context_.world.target_goal) {
+            return BT::NodeStatus::FAILURE;
+        }
+        // 视觉/定位提供的目标位置已处于真实 map 坐标系，不做镜像。
+        return publish_goal(*context_.world.target_goal);
+    }
+};
+
+class AdvanceOpeningGoal : public BT::SyncActionNode {
+  public:
+    AdvanceOpeningGoal(const std::string &name, const BT::NodeConfig &config,
+                       ExecutionContext &context)
+        : BT::SyncActionNode(name, config), context_(context)
+    {
+    }
+    static BT::PortsList providedPorts() { return {BT::InputPort<int>("step")}; }
+    BT::NodeStatus tick() override
+    {
+        const auto step = getInput<int>("step");
+        if (!step || *step < 0) {
+            return BT::NodeStatus::FAILURE;
+        }
+        const std::size_t next = static_cast<std::size_t>(*step) + 1;
+        if (context_.opening_index < next) {
+            context_.opening_index = next;
+        }
+        return BT::NodeStatus::SUCCESS;
+    }
+
+  private:
+    ExecutionContext &context_;
+};
+
+class WaitForRecovery : public BT::StatefulActionNode {
+  public:
+    WaitForRecovery(const std::string &name, const BT::NodeConfig &config,
+                    ExecutionContext &context)
         : BT::StatefulActionNode(name, config), context_(context)
     {
     }
@@ -70,13 +312,49 @@ class WaitForState : public BT::StatefulActionNode {
     }
     BT::NodeStatus onRunning() override
     {
-        const bool complete = context_.world.hp_ratio >=
-                              context_.policy.retreat_exit_hp_ratio;
-        if (complete)
+        if (context_.world.hp_ratio + kFullHpEps >=
+            context_.policy.retreat_exit_hp_ratio) {
             return BT::NodeStatus::SUCCESS;
+        }
         if (context_.now_ms >= started_ &&
-            context_.now_ms - started_ >= context_.config.recovery_timeout_ms)
+            context_.now_ms - started_ >= context_.config.recovery_timeout_ms) {
             return BT::NodeStatus::FAILURE;
+        }
+        return BT::NodeStatus::RUNNING;
+    }
+    void onHalted() override {}
+
+  private:
+    ExecutionContext &context_;
+    std::uint64_t started_ = 0;
+};
+
+class WaitForWeaknessCleared : public BT::StatefulActionNode {
+  public:
+    WaitForWeaknessCleared(const std::string &name,
+                           const BT::NodeConfig &config,
+                           ExecutionContext &context)
+        : BT::StatefulActionNode(name, config), context_(context)
+    {
+    }
+    static BT::PortsList providedPorts() { return {}; }
+    BT::NodeStatus onStart() override
+    {
+        started_ = context_.now_ms;
+        return onRunning();
+    }
+    BT::NodeStatus onRunning() override
+    {
+        // 必须由独立状态确认虚弱已解除（Alive）且血量回满再出山（§3.3.2.2）。
+        if (context_.world.robot_life_state == RobotLifeState::Alive &&
+            context_.world.hp_ratio + kFullHpEps >=
+                context_.policy.retreat_exit_hp_ratio) {
+            return BT::NodeStatus::SUCCESS;
+        }
+        if (context_.now_ms >= started_ &&
+            context_.now_ms - started_ >= context_.config.recovery_timeout_ms) {
+            return BT::NodeStatus::FAILURE;
+        }
         return BT::NodeStatus::RUNNING;
     }
     void onHalted() override {}
@@ -90,7 +368,9 @@ class WaitForCapture : public BT::StatefulActionNode {
   public:
     WaitForCapture(const std::string &name, const BT::NodeConfig &config,
                    ExecutionContext &context)
-        : BT::StatefulActionNode(name, config), context_(context) {}
+        : BT::StatefulActionNode(name, config), context_(context)
+    {
+    }
     static BT::PortsList providedPorts() { return {}; }
     BT::NodeStatus onStart() override
     {
@@ -99,17 +379,27 @@ class WaitForCapture : public BT::StatefulActionNode {
     }
     BT::NodeStatus onRunning() override
     {
-        if (context_.world.main_zone_captured &&
+        const bool rfid_fresh = channel_fresh(
+            context_.world.hardware.rfid_valid,
+            context_.world.hardware.rfid_timestamp_ms, context_.now_ms,
+            context_.policy.max_medium_age_ms);
+        const bool capture_confirmed =
+            context_.world.main_zone_captured ||
+            (rfid_fresh && context_.world.hardware.rfid_central_zone);
+        if (capture_confirmed &&
             central_zone_usable(context_.world.central_zone, context_.now_ms,
-                                context_.policy.max_snapshot_age_ms) &&
-            context_.world.central_zone.controlled_by_ally)
+                                context_.policy.max_event_age_ms) &&
+            context_.world.central_zone.controlled_by_ally) {
             return BT::NodeStatus::SUCCESS;
+        }
         if (context_.now_ms >= started_ &&
-            context_.now_ms - started_ >= context_.config.capture_timeout_ms)
+            context_.now_ms - started_ >= context_.config.capture_timeout_ms) {
             return BT::NodeStatus::FAILURE;
+        }
         return BT::NodeStatus::RUNNING;
     }
     void onHalted() override {}
+
   private:
     ExecutionContext &context_;
     std::uint64_t started_ = 0;
@@ -119,7 +409,10 @@ class WaitForCentralControl : public BT::StatefulActionNode {
   public:
     WaitForCentralControl(const std::string &name, const BT::NodeConfig &config,
                           ExecutionContext &context, bool remain)
-        : BT::StatefulActionNode(name, config), context_(context), remain_(remain) {}
+        : BT::StatefulActionNode(name, config), context_(context),
+          remain_(remain)
+    {
+    }
     static BT::PortsList providedPorts() { return {}; }
     BT::NodeStatus onStart() override
     {
@@ -130,13 +423,53 @@ class WaitForCentralControl : public BT::StatefulActionNode {
     {
         const auto &zone = context_.world.central_zone;
         if (!central_zone_usable(zone, context_.now_ms,
-                                 context_.policy.max_snapshot_age_ms))
+                                 context_.policy.max_event_age_ms)) {
             return BT::NodeStatus::FAILURE;
-        if (zone.controlled_by_ally)
-            return remain_ ? BT::NodeStatus::RUNNING : BT::NodeStatus::SUCCESS;
+        }
+        if (zone.controlled_by_ally) {
+            if (!remain_) {
+                return BT::NodeStatus::SUCCESS;
+            }
+            // 离区自动拉回：被敌方撞出中央区范围时返回 SUCCESS，下一周期立刻回点。
+            const bool pose_fresh = channel_fresh(
+                context_.world.pose_valid && context_.world.robot_pose.has_value(),
+                context_.world.pose_timestamp_ms, context_.now_ms,
+                context_.policy.max_pose_age_ms);
+            if (pose_fresh) {
+                const NavigationGoal canonical = to_canonical_pose(
+                    *context_.world.robot_pose,
+                    context_.world.hardware.team_side,
+                    context_.policy.field_length_m,
+                    context_.policy.field_width_m);
+                if (distance_xy(canonical,
+                                context_.policy.central_zone_center) >
+                    context_.policy.central_zone_radius_m) {
+                    return BT::NodeStatus::SUCCESS;
+                }
+            }
+            // 中央区多点轮换躲 42mm：周期到或受击时切下一个候选安全点。
+            if (context_.config.central_defend_points.size() > 1 &&
+                context_.now_ms >= started_) {
+                const auto elapsed = context_.now_ms - started_;
+                const bool periodic_shift =
+                    elapsed >= context_.config.defend_reposition_interval_ms;
+                const bool hurt_shift =
+                    context_.world.derived.under_fire &&
+                    elapsed >= context_.config.defend_hurt_reposition_min_ms;
+                if (periodic_shift || hurt_shift) {
+                    context_.defend_index =
+                        (context_.defend_index + 1) %
+                        context_.config.central_defend_points.size();
+                    return BT::NodeStatus::SUCCESS;
+                }
+            }
+            return BT::NodeStatus::RUNNING;
+        }
         if (remain_ || (context_.now_ms >= started_ &&
-                        context_.now_ms - started_ >= context_.config.capture_timeout_ms))
+                        context_.now_ms - started_ >=
+                            context_.config.capture_timeout_ms)) {
             return BT::NodeStatus::FAILURE;
+        }
         return BT::NodeStatus::RUNNING;
     }
     void onHalted() override {}
@@ -147,15 +480,18 @@ class WaitForCentralControl : public BT::StatefulActionNode {
     std::uint64_t started_ = 0;
 };
 
-class NavigatePatrolGoal : public BT::StatefulActionNode {
+class NavigateToGoal : public BT::StatefulActionNode {
   public:
-    NavigatePatrolGoal(const std::string &name, const BT::NodeConfig &config,
-                       ExecutionContext &context)
+    NavigateToGoal(const std::string &name, const BT::NodeConfig &config,
+                   ExecutionContext &context)
         : BT::StatefulActionNode(name, config), context_(context)
     {
     }
-
-    static BT::PortsList providedPorts() { return {}; }
+    static BT::PortsList providedPorts()
+    {
+        return {BT::InputPort<std::string>("frame"), BT::InputPort<double>("x"),
+                BT::InputPort<double>("y"), BT::InputPort<double>("yaw")};
+    }
 
     BT::NodeStatus onStart() override
     {
@@ -163,10 +499,22 @@ class NavigatePatrolGoal : public BT::StatefulActionNode {
         if (navigation_busy(context_.navigation.status())) {
             return BT::NodeStatus::FAILURE;
         }
+        const auto frame = getInput<std::string>("frame");
+        const auto x = getInput<double>("x");
+        const auto y = getInput<double>("y");
+        const auto yaw = getInput<double>("yaw");
+        if (!frame || !x || !y || !yaw) {
+            return BT::NodeStatus::FAILURE;
+        }
+        const NavigationGoal target{*frame, *x, *y, *yaw};
+        if (!valid_goal(target, context_.config.goal_frame)) {
+            return BT::NodeStatus::FAILURE;
+        }
+        context_.goal = target;
         context_.cancel_requested = false;
         timing_out_ = false;
         started_ms_ = context_.now_ms;
-        return context_.navigation.start(context_.goal, context_.now_ms)
+        return context_.navigation.start(target, context_.now_ms)
                    ? BT::NodeStatus::RUNNING
                    : BT::NodeStatus::FAILURE;
     }
@@ -203,14 +551,26 @@ class NavigatePatrolGoal : public BT::StatefulActionNode {
     bool timing_out_ = false;
 };
 
+std::string resolve_main_tree_path(const std::string &tree_file)
+{
+    const std::filesystem::path input(tree_file);
+    if (std::filesystem::exists(input)) {
+        return input.string();
+    }
+    const auto candidate = input.parent_path() / "sentry_main.xml";
+    if (std::filesystem::exists(candidate)) {
+        return candidate.string();
+    }
+    return tree_file;
+}
+
 } // 匿名命名空间
 
 struct SkillExecutor::Impl {
     ExecutionContext context;
     DecisionConfig decision_config;
     BT::BehaviorTreeFactory factory;
-    BT::Tree tree;
-    std::map<Skill, BT::Tree> other_trees;
+    BT::Tree main_tree;
     Skill active = Skill::Hold;
     Skill previous_request = Skill::Hold;
     bool stopping = false;
@@ -229,13 +589,15 @@ struct SkillExecutor::Impl {
             policy_config.retreat_hp_ratio < 0.0 ||
             policy_config.retreat_hp_ratio >=
                 policy_config.retreat_exit_hp_ratio ||
-            policy_config.retreat_exit_hp_ratio > 1.0)
+            policy_config.retreat_exit_hp_ratio > 1.0) {
             throw std::invalid_argument("invalid skill policy configuration");
+        }
         if (context.config.patrol_points.empty() ||
             context.config.navigation_timeout_ms == 0 ||
             context.config.cancel_timeout_ms == 0 ||
             context.config.recovery_timeout_ms == 0 ||
             context.config.capture_timeout_ms == 0 ||
+            context.config.defend_reposition_interval_ms == 0 ||
             context.config.goal_frame.empty() ||
             !std::isfinite(context.config.pursuit_replan_distance_m) ||
             context.config.pursuit_replan_distance_m <= 0.0) {
@@ -252,84 +614,70 @@ struct SkillExecutor::Impl {
             }
         }
         if (policy_config.opening_enabled &&
-            context.config.opening_route.size() != 3)
-            throw std::invalid_argument("opening route requires entry, exit and zone poses");
-        for (const auto &point : context.config.opening_route)
-            if (!valid_goal(point, context.config.goal_frame))
+            context.config.opening_route.size() != 3) {
+            throw std::invalid_argument(
+                "opening route requires entry, exit and zone poses");
+        }
+        for (const auto &point : context.config.opening_route) {
+            if (!valid_goal(point, context.config.goal_frame)) {
                 throw std::invalid_argument("invalid opening route pose");
+            }
+        }
+        for (const auto &point : context.config.central_defend_points) {
+            if (!valid_goal(point, context.config.goal_frame)) {
+                throw std::invalid_argument("invalid central defend pose");
+            }
+        }
         if (context.config.retreat_point &&
-            !valid_goal(*context.config.retreat_point, context.config.goal_frame))
+            !valid_goal(*context.config.retreat_point,
+                        context.config.goal_frame)) {
             throw std::invalid_argument("invalid retreat pose");
+        }
+
+        factory.registerNodeType<RequestedSkillIs>("RequestedSkillIs");
+        factory.registerNodeType<OpeningStepDone>("OpeningStepDone",
+                                                  std::ref(context));
         factory.registerSimpleCondition(
             "NavigationAvailable", [this](BT::TreeNode &) {
                 return context.available ? BT::NodeStatus::SUCCESS
                                          : BT::NodeStatus::FAILURE;
             });
-        factory.registerSimpleAction(
-            "SelectPatrolGoal", [this](BT::TreeNode &) {
-                context.goal = context.config.patrol_points.at(context.index);
-                return BT::NodeStatus::SUCCESS;
-            });
-        factory.registerSimpleAction(
-            "SelectOpeningGoal", [this](BT::TreeNode &) {
-                if (context.opening_index >= context.config.opening_route.size())
-                    return BT::NodeStatus::FAILURE;
-                context.goal = context.config.opening_route[context.opening_index];
-                return BT::NodeStatus::SUCCESS;
-            });
-        factory.registerSimpleAction(
-            "AdvanceOpeningGoal", [this](BT::TreeNode &) {
-                ++context.opening_index;
-                return BT::NodeStatus::SUCCESS;
-            });
-        factory.registerNodeType<WaitForCapture>("WaitForCapture", std::ref(context));
-        factory.registerNodeType<WaitForCentralControl>(
-            "MaintainCentralControl", std::ref(context), true);
-        factory.registerNodeType<WaitForCentralControl>(
-            "WaitForCentralRecapture", std::ref(context), false);
-        factory.registerNodeType<NavigatePatrolGoal>("NavigatePatrolGoal",
+        factory.registerNodeType<SelectPatrolGoal>("SelectPatrolGoal",
+                                                   std::ref(context));
+        factory.registerNodeType<SelectSupplyGoal>("SelectSupplyGoal",
+                                                   std::ref(context));
+        factory.registerNodeType<SelectOpeningGoal>("SelectOpeningGoal",
+                                                    std::ref(context));
+        factory.registerNodeType<SelectCentralGoal>("SelectCentralGoal",
+                                                    std::ref(context));
+        factory.registerNodeType<SelectCentralDefendGoal>(
+            "SelectCentralDefendGoal", std::ref(context));
+        factory.registerNodeType<SelectPursuitGoal>("SelectPursuitGoal",
+                                                    std::ref(context));
+        factory.registerNodeType<AdvanceOpeningGoal>("AdvanceOpeningGoal",
                                                      std::ref(context));
-        factory.registerSimpleAction(
-            "SelectRetreatGoal", [this](BT::TreeNode &) {
-                if (!context.config.retreat_point)
-                    return BT::NodeStatus::FAILURE;
-                context.goal = *context.config.retreat_point;
-                return BT::NodeStatus::SUCCESS;
-            });
-        factory.registerSimpleAction(
-            "SelectCentralGoal", [this](BT::TreeNode &) {
-                if (context.config.opening_route.size() != 3)
-                    return BT::NodeStatus::FAILURE;
-                context.goal = context.config.opening_route.back();
-                return BT::NodeStatus::SUCCESS;
-            });
-        factory.registerSimpleAction(
-            "SelectPursuitGoal", [this](BT::TreeNode &) {
-                if (!context.world.target_goal)
-                    return BT::NodeStatus::FAILURE;
-                context.goal = *context.world.target_goal;
-                return BT::NodeStatus::SUCCESS;
-            });
-        factory.registerNodeType<WaitForState>("WaitForRecovery",
-                                               std::ref(context));
         factory.registerSimpleAction(
             "AdvancePatrolGoal", [this](BT::TreeNode &) {
                 context.index =
                     (context.index + 1) % context.config.patrol_points.size();
                 return BT::NodeStatus::SUCCESS;
             });
-        tree = factory.createTreeFromFile(tree_file);
-        const auto directory = std::filesystem::path(tree_file).parent_path();
-        for (const auto &item : {std::pair{Skill::Hold, "hold.xml"},
-                                 std::pair{Skill::Retreat, "retreat.xml"},
-                                 std::pair{Skill::Pursue, "pursue.xml"},
-                                 std::pair{Skill::OpeningCapture, "opening_capture.xml"},
-                                 std::pair{Skill::DefendCentral, "defend_central.xml"},
-                                 std::pair{Skill::RecaptureCentral, "recapture_central.xml"}}) {
-            other_trees.emplace(
-                item.first,
-                factory.createTreeFromFile((directory / item.second).string()));
-        }
+        factory.registerNodeType<WaitForRecovery>("WaitForRecovery",
+                                                  std::ref(context));
+        factory.registerNodeType<WaitForWeaknessCleared>(
+            "WaitForWeaknessCleared", std::ref(context));
+        factory.registerNodeType<WaitForCapture>("WaitForCapture",
+                                                 std::ref(context));
+        factory.registerNodeType<WaitForCentralControl>(
+            "MaintainCentralControl", std::ref(context), true);
+        factory.registerNodeType<WaitForCentralControl>(
+            "WaitForCentralRecapture", std::ref(context), false);
+        factory.registerNodeType<NavigateToGoal>("NavigateToGoal",
+                                                 std::ref(context));
+
+        main_tree =
+            factory.createTreeFromFile(resolve_main_tree_path(tree_file));
+        main_tree.rootBlackboard()->set("requested_skill", std::string("Hold"));
     }
 
     ExecutionReport report(Skill requested, ExecutionPhase phase,
@@ -340,9 +688,7 @@ struct SkillExecutor::Impl {
 
     void stop()
     {
-        tree.haltTree();
-        for (auto &item : other_trees)
-            item.second.haltTree();
+        main_tree.haltTree();
         context.request_cancel();
         stopping = navigation_busy(context.navigation.status());
         if (!stopping) {
@@ -377,6 +723,7 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
     c.available = world.navigation_available;
     c.world = world;
     c.navigation.poll(now_ms);
+
     const auto mask = compute_action_mask(world, now_ms, p.decision_config);
     Decision checked =
         enforce_safety(world, mask, intent, now_ms, p.decision_config);
@@ -394,14 +741,15 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
     }
     p.last_ms = now_ms;
     p.seen_time = true;
+
     const Skill requested = checked.skill;
     if (requested != p.previous_request) {
         p.failed = false;
         p.completed = false;
-        // 被安全状态或恢复冷却打断后，下一次从隧道入口重新执行整条路线。
-        if (requested == Skill::OpeningCapture ||
-            p.previous_request == Skill::OpeningCapture)
-            c.opening_index = 0;
+        if (requested == Skill::OpeningCapture) {
+            // 开局被中断后按定位断点续行（绕外路则直接跳过隧道，无定位回退入口）。
+            c.opening_index = select_opening_resume_index(c, checked.reason);
+        }
         p.previous_request = requested;
     }
 
@@ -433,8 +781,12 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
         p.active = Skill::Hold;
         c.cancel_requested = false;
     }
+
+    p.main_tree.rootBlackboard()->set("requested_skill",
+                                      std::string(skill_name(requested)));
+
     if (requested == Skill::Hold) {
-        p.other_trees.at(Skill::Hold).tickExactlyOnce();
+        p.main_tree.tickExactlyOnce();
         return p.report(requested, ExecutionPhase::Idle,
                         blocked.empty() ? decision_reason_name(checked.reason)
                                         : blocked);
@@ -443,14 +795,15 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
         return p.report(requested, ExecutionPhase::Failed,
                         "reset_intent_before_retry");
     }
-    if (p.completed && requested != Skill::Patrol)
+    const bool cyclic_skill =
+        requested == Skill::Patrol || requested == Skill::DefendCentral;
+    if (p.completed && !cyclic_skill) {
         return p.report(requested, ExecutionPhase::Succeeded,
                         "skill_completed");
+    }
 
     p.active = requested;
-    auto &selected_tree =
-        requested == Skill::Patrol ? p.tree : p.other_trees.at(requested);
-    const auto result = selected_tree.tickExactlyOnce();
+    const auto result = p.main_tree.tickExactlyOnce();
     if (result == BT::NodeStatus::FAILURE) {
         p.failed = true;
         p.stop();
@@ -459,8 +812,9 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
                                    : ExecutionPhase::Failed,
                         "skill_failed");
     }
-    if (result == BT::NodeStatus::SUCCESS && requested != Skill::Patrol)
+    if (result == BT::NodeStatus::SUCCESS && !cyclic_skill) {
         p.completed = true;
+    }
     return p.report(requested,
                     result == BT::NodeStatus::SUCCESS
                         ? ExecutionPhase::Succeeded

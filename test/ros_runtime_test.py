@@ -1,4 +1,4 @@
-"""在 Ubuntu 安装并 source 本仓后运行：验证实际 ROS 话题链路。"""
+"""在 Ubuntu 安装并 source 本仓后运行：验证实际 ROS 话题链路与 4 通道意图。"""
 
 import os
 import subprocess
@@ -37,10 +37,11 @@ class RosRuntimeTest(unittest.TestCase):
                     message = PrototypeWorld()
                     message.header.stamp = node.get_clock().now().to_msg()
                     message.valid = True
+                    message.robot_id = 7
                     message.match_phase = PrototypeWorld.MATCH_PHASE_RUNNING
                     message.robot_life_state = PrototypeWorld.ROBOT_LIFE_ALIVE
-                    message.hp_ratio = 0.8
-                    message.ammo = 20
+                    message.hp_ratio = 1.0
+                    message.ammo = 750
                     message.navigation_available = True
                     if mode == "pursue":
                         message.enemy_visible = message.enemy_confirmed = True
@@ -49,6 +50,9 @@ class RosRuntimeTest(unittest.TestCase):
                         message.target_x = 3.0
                         message.target_stamp = message.header.stamp
                     elif mode == "retreat":
+                        message.hp_ratio = 0.2
+                    elif mode == "weak":
+                        message.robot_life_state = PrototypeWorld.ROBOT_LIFE_WEAK
                         message.hp_ratio = 0.2
                     elif mode == "stop":
                         message.emergency_stop = True
@@ -67,12 +71,25 @@ class RosRuntimeTest(unittest.TestCase):
             wait_for(lambda item: item.skill == "Patrol", "patrol")
             wait_for(
                 lambda item: item.skill == "Pursue"
-                and item.effective_skill == "Pursue",
+                and item.effective_skill == "Pursue"
+                and item.chassis_mode == "SpinVariable",
                 "pursue",
             )
             wait_for(lambda item: item.skill == "Retreat", "retreat")
             wait_for(lambda item: item.skill == "Patrol", "recovered")
-            wait_for(lambda item: item.reason == "EmergencyStop", "stop")
+            wait_for(
+                lambda item: item.skill == "RecoverWeakness"
+                and item.fire_policy == "HoldFire"
+                and item.aim_policy == "None",
+                "weak",
+            )
+            wait_for(lambda item: item.skill == "Patrol", "recovered")
+            wait_for(
+                lambda item: item.reason == "EmergencyStop"
+                and item.chassis_mode == "Stop"
+                and item.fire_policy == "HoldFire",
+                "stop",
+            )
             wait_for(lambda item: item.skill == "Patrol", "recovered")
             # 持续发送过期源数据，不能因为持续接收而被视为新鲜数据。
             wait_for(lambda item: item.effective_skill == "Hold", "stale")

@@ -109,25 +109,25 @@ if(FORAY_BUILD_SKILLS)
         add_executable(foray_patrol_test test/patrol_test.cpp)
         target_link_libraries(foray_patrol_test PRIVATE foray_decision_skills)
         add_test(NAME foray_patrol_test COMMAND foray_patrol_test
-            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/patrol.xml")
+            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/sentry_main.xml")
     endif()
     if(BUILD_TESTING)
         add_executable(foray_failure_recovery_test test/failure_recovery_test.cpp)
         target_link_libraries(foray_failure_recovery_test PRIVATE foray_decision_skills)
         add_test(NAME foray_failure_recovery_test COMMAND foray_failure_recovery_test
-            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/patrol.xml")
+            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/sentry_main.xml")
         add_executable(foray_all_skills_test test/all_skills_test.cpp)
         target_link_libraries(foray_all_skills_test PRIVATE foray_decision_skills)
         add_test(NAME foray_all_skills_test COMMAND foray_all_skills_test
-            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/patrol.xml")
+            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/sentry_main.xml")
         add_executable(foray_opening_capture_test test/opening_capture_test.cpp)
         target_link_libraries(foray_opening_capture_test PRIVATE foray_decision_skills)
         add_test(NAME foray_opening_capture_test COMMAND foray_opening_capture_test
-            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/patrol.xml")
+            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/sentry_main.xml")
         add_executable(foray_central_zone_test test/central_zone_test.cpp)
         target_link_libraries(foray_central_zone_test PRIVATE foray_decision_skills)
         add_test(NAME foray_central_zone_test COMMAND foray_central_zone_test
-            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/patrol.xml")
+            "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/sentry_main.xml")
     endif()
     install(TARGETS foray_decision_skills EXPORT foray_decision_targets
         ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)

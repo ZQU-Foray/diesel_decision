@@ -11,7 +11,7 @@
 - [x] Commit 2：重构 2027 真实协议类型、分级看门狗与态势估计器（红蓝镜像、虚弱推导、中央区进度、受击 DPS）+ 单测
 - [x] Commit 3：统一 L5-a/b/c（消除 `hysteresis.cpp` 分裂）、实现 6 态动态效用与 4 通道正交 `Decision` + 单测
 - [x] Commit 4：重写自愈型 `FailureRecovery v2`（滑动窗退避、穿洞切外路、复活/新局重置）+ 单测
-- [ ] Commit 5：重构单一 `ReactiveFallback` 主行为树（`sentry_main.xml` + Blackboard）、开局断点续行、圈内躲弹、ROS 原型节点与全量测试
+- [x] Commit 5：重构单一 `ReactiveFallback` 主行为树（`sentry_main.xml` + Blackboard）、开局断点续行、圈内躲弹、ROS 原型节点与全量测试
 - [ ] Ubuntu 虚拟机执行 `colcon build` + 全量 `ctest` + ROS 冒烟验收
 
 ## 系统集成计划启动（2026-12-02）
@@ -242,7 +242,7 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M1_IN_PROGRESS_DOCS_FROZEN
+M1_CODE_COMPLETE_PENDING_UBUNTU_VALIDATION
 
 ## Before Snapshot
 

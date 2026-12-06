@@ -20,7 +20,15 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 
 def main():
-    nav_root = Path("/mnt/hgfs/ZQU-Foray/foray_navigation_dev")
+    env_nav = os.environ.get("DIESEL_NAV_SOURCE_DIR")
+    candidates = [
+        Path(env_nav) if env_nav else None,
+        Path("/mnt/hgfs/ZQU-Foray/diesel_navigation"),
+        Path("/mnt/hgfs/ZQU-Foray/foray_navigation_dev"),
+    ]
+    nav_root = next((p for p in candidates if p and p.is_dir()), None)
+    if nav_root is None:
+        raise RuntimeError("未找到 diesel_navigation 源码目录，可设置 DIESEL_NAV_SOURCE_DIR")
     files = [
         nav_root / "config/shared.yaml",
         nav_root / "config/rmul_2027.yaml",

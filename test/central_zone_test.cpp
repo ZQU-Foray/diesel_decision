@@ -143,6 +143,60 @@ void interrupted_navigation(const std::string &xml)
               ExecutionPhase::Running && nav.goals().size() == 2,
           "recapture may start only after cancellation is confirmed");
 }
+void dodge_and_pullback(const std::string &xml)
+{
+    MockNavigation nav;
+    nav.enqueue({MockOutcome::Succeed, 10});
+    nav.enqueue({MockOutcome::Succeed, 10});
+    nav.enqueue({MockOutcome::Succeed, 10});
+    DecisionConfig policy;
+    policy.opening_enabled = true;
+    policy.central_zone_center = {"map", 6.0, 4.0, 0.0};
+    policy.central_zone_radius_m = 1.0;
+
+    SkillExecutorConfig cfg = executor_config();
+    cfg.central_defend_points = {{"map", 5.6, 4.0, 0.0},
+                                 {"map", 6.4, 4.0, 0.0}};
+    cfg.defend_reposition_interval_ms = 2000;
+    cfg.defend_hurt_reposition_min_ms = 500;
+    SkillExecutor executor(nav, cfg, xml, policy);
+
+    const Decision defend{Skill::DefendCentral,
+                          DecisionReason::CentralZoneDefending};
+    // 1. 导航至第 1 个躲弹点 (5.6, 4.0)。
+    check(executor.tick(defend, world(0, true), 0).phase ==
+                  ExecutionPhase::Running &&
+              nav.goals().size() == 1 && nav.goals()[0].x == 5.6,
+          "defense must navigate to first dodge point");
+    check(executor.tick(defend, world(10, true), 10).phase ==
+              ExecutionPhase::Running,
+          "arrival at first dodge point enters MaintainCentralControl");
+
+    // 2. 受击 600 ms 后触发立即换点躲 42mm -> 下一拍前往第 2 点 (6.4, 4.0)。
+    auto hurt_w = world(610, true);
+    hurt_w.derived.under_fire = true;
+    check(executor.tick(defend, hurt_w, 610).phase == ExecutionPhase::Succeeded,
+          "under_fire after min interval must trigger dodge reposition");
+    check(executor.tick(defend, world(620, true), 620).phase ==
+                  ExecutionPhase::Running &&
+              nav.goals().size() == 2 && nav.goals()[1].x == 6.4,
+          "next tick must navigate to second dodge point");
+
+    // 3. 到达后被敌车撞出中央区半径 -> 立刻触发离区拉回重新导航。
+    check(executor.tick(defend, world(630, true), 630).phase ==
+              ExecutionPhase::Running,
+          "arrival at second dodge point holds zone");
+    auto pushed = world(700, true);
+    pushed.pose_valid = true;
+    pushed.pose_timestamp_ms = 700;
+    pushed.robot_pose = NavigationGoal{"map", 8.0, 4.0, 0.0};
+    check(executor.tick(defend, pushed, 700).phase == ExecutionPhase::Succeeded,
+          "pushed outside central radius must trigger pullback");
+    check(executor.tick(defend, world(710, true), 710).phase ==
+                  ExecutionPhase::Running &&
+              nav.goals().size() == 3,
+          "pullback must re-dispatch central defend navigation");
+}
 } // 匿名命名空间
 
 int main(int argc, char **argv)
@@ -153,6 +207,7 @@ int main(int argc, char **argv)
         policy_and_safety();
         trees(argv[1]);
         interrupted_navigation(argv[1]);
+        dodge_and_pullback(argv[1]);
         std::cout << "central_zone_test: PASS\n";
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

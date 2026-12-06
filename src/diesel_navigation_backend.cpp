@@ -22,21 +22,26 @@ bool DieselNavigationBackend::configure(
 
 bool DieselNavigationBackend::set_map(const diesel::nav::CostmapView &map)
 {
-    if (map.width() <= 0 || map.height() <= 0)
+    if (map.width() <= 0 || map.height() <= 0) {
         return false;
+    }
+    // 运行中收到地图重发时不强行打断正在执行的导航，避免静态图重发触发故障风暴。
+    if (navigation_busy(status_)) {
+        return false;
+    }
     diesel::nav::Costmap copy;
     std::string error;
-    if (!copy.init(map.width(), map.height(), map.resolution(), map.origin(), &error) ||
-        !copy.set_static_layer(map, &error))
+    if (!copy.init(map.width(), map.height(), map.resolution(), map.origin(),
+                   &error) ||
+        !copy.set_static_layer(map, &error)) {
         return false;
-    if (navigation_busy(status_))
-        cancel(0);
+    }
     const auto previous = status_;
     map_ = std::move(copy);
     has_map_ = true;
     engine_.reset();
     status_ = previous == NavigationStatus::Canceled ? NavigationStatus::Canceled
-                                                    : NavigationStatus::Idle;
+                                                     : NavigationStatus::Idle;
     command_ = {};
     return true;
 }
@@ -63,9 +68,8 @@ void DieselNavigationBackend::set_pose(const diesel::nav::Pose2 &pose,
 
 bool DieselNavigationBackend::ready(std::uint64_t now_ms) const
 {
-    // 原型位姿看门狗，与决策快照默认 250 ms 上限一致。
     return has_map_ && has_pose_ && now_ms >= pose_ms_ &&
-           now_ms - pose_ms_ <= 250;
+           now_ms - pose_ms_ <= pose_max_age_ms_;
 }
 
 bool DieselNavigationBackend::start(const NavigationGoal &goal,
