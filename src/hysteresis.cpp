@@ -100,6 +100,7 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
     }
 
     // 底盘缓冲能量滞回更新（赛规 §3.3.1.4：上限 60 J，耗尽断电 5 s）。
+    // 刚遭 42mm 重击且缓冲仍在硬底线以上时提前释放滞回，优先保小陀螺生存。
     const bool power_fresh = channel_fresh(
         world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
         now_ms, config.max_fast_age_ms);
@@ -107,7 +108,8 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         if (world.hardware.buffer_energy_j < config.buffer_energy_eco_j) {
             state.eco_save_active = true;
         } else if (world.hardware.buffer_energy_j >=
-                   config.buffer_energy_eco_exit_j) {
+                       config.buffer_energy_eco_exit_j ||
+                   world.derived.heavy_hit_recent) {
             state.eco_save_active = false;
         }
     }

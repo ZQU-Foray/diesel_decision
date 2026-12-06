@@ -14,7 +14,7 @@ Decision: 在 `feat/rmul2027-m2-tuning` 分支推进 M2.5：
 
 Breaking Changes: 无破坏性变更；`buffer_energy_eco_exit_j` 与 `eco_save_active` 均提供向后兼容默认值。
 
-Validation: 本条为 M2.5 需求冻结提交，后续逐单元通过 GCC 15、`clang-format`、`ruff`、`pytest` 与 Ubuntu 实跑对比验收。
+Validation: 首轮 Ubuntu 实跑（12/12 CTest）与黑匣子中文复盘（`analyze_trace.py`）直接暴露出三处重要工程事实：(1) 真实决策 `tactical_layer.cpp` 在 `OpeningCapture` 驶出隧道进入中央区后仍锁死 `AlignStraight` 禁小陀螺长达 65.8 秒，导致开局被 42mm 连续击退/击杀，已修复为仅在隧道走廊+0.35 m 缓冲带或无定位时禁陀螺；(2) `battle_sim.cpp` 原先存在 `if (enable_dynamic_defend) hit_prob *= 0.70` 循环论证偏置，已彻底删除并替换为「提前瞄准点 + 0.35 s 弹丸飞行延迟 + 落地真实位移距离」的开关无关物理判中；(3) 40 J 节能退出滞回带过宽导致无陀螺暴露偏长，已收窄为 `25 J 进 / 32 J 出` 且刚遭 42mm 重击高于硬底线时提前释放。复测待 Ubuntu 确认。
 
 ## Decision
 

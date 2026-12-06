@@ -226,25 +226,60 @@ void test_buffer_energy_hysteresis_and_heavy_suppression()
     DecisionState state;
     DecisionConfig cfg;
 
-    // 1. 低于 25 J 进入节能滞回，回升到 30 J 保持节能不抖动，>= 40 J
-    // 恢复小陀螺。
+    // 1. 低于 25 J 进入节能滞回，回升到 28 J 保持节能不抖动，>= 32 J
+    // 恢复小陀螺；若在滞回带内刚遭 42mm 重击则优先释放滞回保小陀螺生存。
     world.hardware.buffer_energy_j = 20;
     auto d = run_decision(world, 1000, state, cfg);
     require(d.chassis_mode == ChassisMode::EcoSave && state.eco_save_active,
             "buffer energy < 25 J must enter EcoSave hysteresis");
 
-    world.hardware.buffer_energy_j = 30;
+    world.hardware.buffer_energy_j = 28;
     d = run_decision(world, 1000, state, cfg);
     require(d.chassis_mode == ChassisMode::EcoSave && state.eco_save_active,
-            "buffer energy 30 J inside band must stay in EcoSave");
+            "buffer energy 28 J inside band must stay in EcoSave");
 
-    world.hardware.buffer_energy_j = 40;
+    world.hardware.buffer_energy_j = 32;
     d = run_decision(world, 1000, state, cfg);
     require(d.chassis_mode == ChassisMode::SpinVariable &&
                 !state.eco_save_active,
-            "buffer energy >= 40 J must release EcoSave back to SpinVariable");
+            "buffer energy >= 32 J must release EcoSave back to SpinVariable");
 
-    // 2. 1
+    world.hardware.buffer_energy_j = 20;
+    (void)run_decision(world, 1000, state, cfg);
+    world.hardware.buffer_energy_j = 28;
+    world.derived.heavy_hit_recent = true;
+    d = run_decision(world, 1000, state, cfg);
+    require(!state.eco_save_active &&
+                d.chassis_mode == ChassisMode::SpinVariable,
+            "recent 42mm hit above hard floor must release EcoSave hysteresis");
+    world.derived.heavy_hit_recent = false;
+
+    // 2. 开局出隧道后必须解除禁陀螺：洞内/无定位保持 AlignStraight，
+    //    驶出洞进入中央区等占领时切 SpinVariable。
+    DecisionConfig open_cfg = cfg;
+    open_cfg.opening_enabled = true;
+    DecisionState open_state;
+    WorldSnapshot open_w = normal_world();
+    open_w.pose_valid = true;
+    open_w.pose_timestamp_ms = 1000;
+    open_w.robot_pose = NavigationGoal{"map", 3.5, 7.45, 0.0};
+    open_w.derived.in_tunnel_corridor = true;
+    const auto in_tun = run_decision(open_w, 1000, open_state, open_cfg);
+    require(in_tun.skill == Skill::OpeningCapture &&
+                in_tun.chassis_mode == ChassisMode::AlignStraight,
+            "OpeningCapture inside tunnel must enforce AlignStraight");
+
+    open_w.derived.in_tunnel_corridor = false;
+    open_w.robot_pose = NavigationGoal{"map", 6.0, 4.0, 0.0};
+    open_w.hardware.rfid_valid = true;
+    open_w.hardware.rfid_timestamp_ms = 1000;
+    open_w.hardware.rfid_central_zone = true;
+    const auto in_zone = run_decision(open_w, 1000, open_state, open_cfg);
+    require(in_zone.skill == Skill::OpeningCapture &&
+                in_zone.chassis_mode == ChassisMode::SpinVariable,
+            "OpeningCapture after exiting tunnel into central zone must spin");
+
+    // 3. 1
     // 号重装压制：弹量充裕（>200）时全力集火，低弹量切节流，近热红线强制停火。
     world.target_robot_id = 1;
     d = run_decision(world, 1000, state, cfg);

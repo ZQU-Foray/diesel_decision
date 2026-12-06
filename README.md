@@ -10,13 +10,15 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 
 基于 M2 轻仿真基准对「重装 42mm 高压压制」场景的定量诊断，在不破坏 M1/M2 接口的前提下补齐：
 
-1. **底盘缓冲能量滞回防抖（`eco_save_active`）**：
-   - `DecisionConfig` 新增 `buffer_energy_eco_exit_j`（默认 `40 J`，进入阈值 `25 J`，上限 `60 J`，赛规 §3.3.1.4）；
-   - `DecisionState` 新增 `eco_save_active`，在 `< 25 J` 时锁存节能模式、恢复至 `>= 40 J` 时释放，消除在 25 J 附近高频抖动掉小陀螺。
+1. **底盘缓冲能量滞回防抖（`eco_save_active`）与开局出隧道解锁小陀螺**：
+   - `DecisionConfig` 新增 `buffer_energy_eco_exit_j`（默认 `32 J`，进入阈值 `25 J`，上限 `60 J`，赛规 §3.3.1.4）；
+   - `DecisionState` 新增 `eco_save_active`，在 `< 25 J` 时锁存节能模式、恢复至 `>= 32 J` 或刚遭 42mm 重击且仍高于硬底线时释放，防止长时间关陀螺暴露在重装火力下；
+   - 修复 `OpeningCapture` 驶出隧道后仍锁死 `AlignStraight` 的实战缺陷：仅在隧道走廊内、进出洞 0.35 m 对正缓冲带或缺少有效定位时禁陀螺，出洞进中央区等待占领时正常启用 `SpinVariable`。
 2. **1 号重装 42mm 主动集火压制**：
    - 当剩余允许发弹量高于 `conserve_ammo_threshold`（默认 `200` 发），且锁定 1 号重装（`target_robot_id == 1`）或刚遭受 42mm 重击（`heavy_hit_recent`）时，火控建议切为 `BurstFull`（仍严格受 220 热量软红线与虚弱/急停安全门钳位）。
-3. **仿真基准中文对照与黑匣子导出**：
-   - `diesel_battle_sim_cli` 输出中文场景战报，支持 `--compare` 同种子对比「动态防守评分 vs 静态轮换」收益，并支持 `--dump-trace <场景> <路径.jsonl>` 一键导出单局黑匣子日志。
+3. **仿真基准定位与反自嗨约束**：
+   - `diesel_battle_sim` 严格定位为**状态机排错、协议看门狗与安全门回归测试台**，42mm 命中判定改为「提前瞄准点 + 0.35 s 飞行延迟 + 落地真实位移距离」，严禁按决策开关硬编码减伤；真实对抗强度与导航通过性以 `diesel_simulation`（Gazebo）与实车场地验收为准。
+   - `diesel_battle_sim_cli` 输出中文场景战报，支持 `--compare` 同种子消融对照与 `--dump-trace <场景> <路径.jsonl>` 一键导出黑匣子日志。
 4. **轻量 Python 黑匣子中文复盘脚本（`scripts/analyze_trace.py`）**：
    - 仅使用 Python 标准库（零 ROS 与第三方依赖），解析 JSONL 黑匣子文件并输出全中文复盘报告（时长/周期、技能与 4 通道意图分布、关键战术事件时间轴、传感器分通道最大延迟与超限告警），并附纯 Python `pytest` 单测。
 

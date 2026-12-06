@@ -159,6 +159,15 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
 
     // 仿真物理/规则真值（统一在红方标准系内演进，发布前按 team_side 镜像）。
     NavigationGoal robot = kSupplyCanonical;
+    double robot_vx = 0.0;
+    double robot_vy = 0.0;
+    struct PendingHeavyShell {
+        bool active = false;
+        std::uint64_t impact_ms = 0;
+        double target_x = 0.0;
+        double target_y = 0.0;
+    };
+    PendingHeavyShell pending_shell;
     double hp = static_cast<double>(kSentryMaxHp);
     int ammo = kInitialAmmo;
     double buffer_j = static_cast<double>(kBufferEnergyMaxJ);
@@ -644,6 +653,8 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
             const double dx = goal_canonical.x - robot.x;
             const double dy = goal_canonical.y - robot.y;
             const double d = std::hypot(dx, dy);
+            const double prev_rx = robot.x;
+            const double prev_ry = robot.y;
             if (spd > 0.0 && d > 1e-4) {
                 const double step_dist = std::min(d, spd * dt_s);
                 robot.x = std::clamp(robot.x + (dx / d) * step_dist, 0.2,
@@ -651,6 +662,8 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
                 robot.y = std::clamp(robot.y + (dy / d) * step_dist, 0.2,
                                      policy.field_width_m - 0.2);
             }
+            robot_vx = (robot.x - prev_rx) / dt_s;
+            robot_vy = (robot.y - prev_ry) / dt_s;
             if (decision.skill == Skill::OpeningCapture && opening_leg < 2 &&
                 dist_xy(robot.x, robot.y, goal_canonical.x, goal_canonical.y) <=
                     kArrivalEpsM) {
@@ -702,28 +715,52 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
         }
 
         // 敌方火力打击（复活无敌 30 s 内免疫扣血；敌方被击退重整期不射击）。
+        // 42mm 采用“瞄准提前点 + 0.35 s 弹丸飞行延迟 + 落地真实位移距离判中”，
+        // 严禁读取决策开关硬编码减伤，避免循环论证。
         const bool invincible =
             weak && world.derived.weakness_invincible_remain_ms > 0;
+        if (dead || invincible) {
+            pending_shell.active = false;
+        }
         if (!dead && !invincible && enemy_alive && enemy_dist <= 5.5) {
-            if (now_ms >= next_heavy_shot_ms) {
+            constexpr std::uint64_t kHeavy42mmFlightMs = 350;
+            constexpr double kHeavy42mmFlightS = 0.35;
+            // 车体 593 mm 半宽约 0.30 m（赛规 §3.1）。
+            constexpr double kRobotHalfWidthM = 0.30;
+            constexpr double kNearMissRadiusM = 0.55;
+
+            if (!pending_shell.active && now_ms >= next_heavy_shot_ms) {
                 const std::uint64_t heavy_cd =
                     config.scenario == SimScenarioKind::Heavy42mmPressure
                         ? 4500
                         : 8000;
                 next_heavy_shot_ms = now_ms + heavy_cd;
-                // 变速小陀螺 + 周期躲弹显著降低 42mm 命中率。
-                double hit_prob =
-                    config.scenario == SimScenarioKind::Heavy42mmPressure
-                        ? 0.55
-                        : 0.25;
+                pending_shell.active = true;
+                pending_shell.impact_ms = now_ms + kHeavy42mmFlightMs;
+                pending_shell.target_x = robot.x + robot_vx * kHeavy42mmFlightS;
+                pending_shell.target_y = robot.y + robot_vy * kHeavy42mmFlightS;
+            }
+            if (pending_shell.active && now_ms >= pending_shell.impact_ms) {
+                pending_shell.active = false;
+                const double miss =
+                    dist_xy(robot.x, robot.y, pending_shell.target_x,
+                            pending_shell.target_y);
+                double hit_prob = 0.0;
+                if (miss <= kRobotHalfWidthM) {
+                    hit_prob =
+                        config.scenario == SimScenarioKind::Heavy42mmPressure
+                            ? 0.70
+                            : 0.35;
+                } else if (miss <= kNearMissRadiusM) {
+                    hit_prob =
+                        config.scenario == SimScenarioKind::Heavy42mmPressure
+                            ? 0.25
+                            : 0.12;
+                }
                 if (decision.chassis_mode == ChassisMode::SpinVariable) {
-                    hit_prob *= 0.45;
+                    hit_prob *= 0.50;
                 }
-                if (config.enable_dynamic_defend &&
-                    decision.skill == Skill::DefendCentral) {
-                    hit_prob *= 0.70;
-                }
-                if (uni01(rng) < hit_prob) {
+                if (hit_prob > 0.0 && uni01(rng) < hit_prob) {
                     hp = std::max(0.0, hp - kHeavy42mmDamage);
                     damage_diff -= static_cast<int>(kHeavy42mmDamage);
                     last_hurt_event.valid = true;

@@ -1,4 +1,5 @@
 #include "diesel/decision/decision.hpp"
+#include "diesel/decision/state_estimator.hpp"
 
 #include <array>
 #include <cmath>
@@ -12,6 +13,32 @@ namespace {
 constexpr int kCloseControlDegreeMargin = 60;
 // 2027 协议附录二（79 页）：1 号为重装机器人（42mm 单发 200 伤）。
 constexpr std::uint8_t kHeavyRobotNumber = 1;
+// 进出 820 mm 隧道时的车体半宽（0.30 m）+ 对正余量。
+constexpr double kTunnelApproachMarginM = 0.35;
+
+bool near_ally_tunnel(const WorldSnapshot &world, std::uint64_t now_ms,
+                      const DecisionConfig &config)
+{
+    if (world.derived.in_tunnel_corridor) {
+        return true;
+    }
+    const bool pose_fresh =
+        channel_fresh(world.pose_valid && world.robot_pose.has_value(),
+                      world.pose_timestamp_ms, now_ms, config.max_pose_age_ms);
+    if (!pose_fresh) {
+        // 无新鲜定位时无法确认已驶出隧道，开局穿洞保守摆正车身。
+        return true;
+    }
+    const NavigationGoal canonical =
+        to_canonical_pose(*world.robot_pose, world.hardware.team_side,
+                          config.field_length_m, config.field_width_m);
+    const RectZone padded{
+        config.ally_tunnel_corridor.min_x - kTunnelApproachMarginM,
+        config.ally_tunnel_corridor.min_y - kTunnelApproachMarginM,
+        config.ally_tunnel_corridor.max_x + kTunnelApproachMarginM,
+        config.ally_tunnel_corridor.max_y + kTunnelApproachMarginM};
+    return padded.contains(canonical.x, canonical.y);
+}
 
 bool is_endgame_central_critical(const WorldSnapshot &world,
                                  std::uint64_t now_ms,
@@ -47,9 +74,11 @@ ChassisMode select_chassis_mode(Skill skill, const WorldSnapshot &world,
         !world.hardware.chassis_power_on) {
         return ChassisMode::Stop;
     }
-    // 隧道净宽 820 mm，车体 593 mm 外接圆 839 mm：穿洞严禁小陀螺。
+    // 隧道净宽 820 mm，车体 593 mm 外接圆 839 mm：仅在隧道走廊内、进出洞缓冲带
+    // 或无定位无法确认已出洞时禁止小陀螺；驶出隧道进入开阔区/中央区后立即解锁。
     if (world.derived.in_tunnel_corridor ||
-        (skill == Skill::OpeningCapture && !state.tunnel_bypass_active)) {
+        (skill == Skill::OpeningCapture && !state.tunnel_bypass_active &&
+         near_ally_tunnel(world, now_ms, config))) {
         return ChassisMode::AlignStraight;
     }
     // 缓冲能量上限 60 J，低于阈值优先切节能防断电 5 s（赛规 §3.3.1.4 第 32
@@ -73,7 +102,17 @@ ChassisMode select_chassis_mode(Skill skill, const WorldSnapshot &world,
     case Skill::RecaptureCentral:
     case Skill::Pursue:
         return ChassisMode::SpinVariable;
-    case Skill::OpeningCapture:
+    case Skill::OpeningCapture: {
+        const bool rfid_fresh = channel_fresh(world.hardware.rfid_valid,
+                                              world.hardware.rfid_timestamp_ms,
+                                              now_ms, config.max_medium_age_ms);
+        const bool in_central = rfid_fresh && world.hardware.rfid_central_zone;
+        // 驶出隧道后在中央区等待占领、受击或发现敌车时启用变速小陀螺防 42mm。
+        return (in_central || world.derived.under_fire ||
+                (world.enemy_visible && world.enemy_confirmed))
+                   ? ChassisMode::SpinVariable
+                   : ChassisMode::FastMove;
+    }
     case Skill::Patrol:
         return ChassisMode::FastMove;
     case Skill::Hold:

@@ -10,5 +10,5 @@ diesel_decision_node:
     retreat_exit_hp_ratio: 1.00
     short_pursue_max_radius_m: 2.2
     buffer_energy_eco_j: 25
-    buffer_energy_eco_exit_j: 40
+    buffer_energy_eco_exit_j: 32
     heat_soft_margin: 40

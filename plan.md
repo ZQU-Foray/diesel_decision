@@ -10,6 +10,7 @@
 - [x] Commit 2：实现底盘缓冲能量滞回防抖（`eco_save_active` / `buffer_energy_eco_exit_j`）与 1 号重装 42mm 集火压制 + 单元测试 + YAML 同步
 - [x] Commit 3：升级 `diesel_battle_sim_cli` 支持中文场景战报、同种子对照（`--compare`）与黑匣子导出（`--dump-trace`）
 - [x] Commit 4：新增纯 Python 标准库黑匣子中文复盘脚本 `scripts/analyze_trace.py` 与 `test/test_analyze_trace.py`（接入 CI `pytest`）
+- [x] Commit 5：修复黑匣子时间轴暴露的出隧道禁陀螺 Bug、删除 `BattleSim` 硬编码 `0.70` 减伤偏置改用 0.35 s 弹道飞行位移判中、收窄节能滞回带至 `25 J → 32 J`
 - [ ] Ubuntu 全量构建、CTest 回归、对照战报验收与本机 `clang-format`/`ruff`/`pytest` 全绿
 
 ## M2：动态防守评分、轻量 2D 对局仿真、黑匣子与战术包（2026-12-06 启动）
