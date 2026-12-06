@@ -9,7 +9,7 @@
 - [x] Commit 0：归档 12-02 阶段 0 文档改动并切出 M1 分支
 - [x] Commit 1：同步 `README.md` M1 需求、`integration.md` 五仓接口诉求清单、`decision.md` 破坏性演进留痕与 `plan.md`
 - [x] Commit 2：重构 2027 真实协议类型、分级看门狗与态势估计器（红蓝镜像、虚弱推导、中央区进度、受击 DPS）+ 单测
-- [ ] Commit 3：统一 L5-a/b/c（消除 `hysteresis.cpp` 分裂）、实现 6 态动态效用与 4 通道正交 `Decision` + 单测
+- [x] Commit 3：统一 L5-a/b/c（消除 `hysteresis.cpp` 分裂）、实现 6 态动态效用与 4 通道正交 `Decision` + 单测
 - [ ] Commit 4：重写自愈型 `FailureRecovery v2`（滑动窗退避、穿洞切外路、复活/新局重置）+ 单测
 - [ ] Commit 5：重构单一 `ReactiveFallback` 主行为树（`sentry_main.xml` + Blackboard）、开局断点续行、圈内躲弹、ROS 原型节点与全量测试
 - [ ] Ubuntu 虚拟机执行 `colcon build` + 全量 `ctest` + ROS 冒烟验收

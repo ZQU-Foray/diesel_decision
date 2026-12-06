@@ -3,21 +3,38 @@
 #include <cmath>
 
 namespace foray_decision {
+namespace {
+
+Decision safe_hold(DecisionReason reason)
+{
+    return Decision{Skill::Hold, reason, ChassisMode::Stop, AimPolicy::None,
+                    FirePolicy::HoldFire};
+}
+
+} // 匿名命名空间
 
 Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
                         const Decision &candidate, std::uint64_t now_ms,
                         const DecisionConfig &config)
 {
+    return enforce_safety(world, DecisionState{}, mask, candidate, now_ms,
+                          config);
+}
+
+Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
+                        const ActionMask &mask, const Decision &candidate,
+                        std::uint64_t now_ms, const DecisionConfig &config)
+{
     if (world.emergency_stop) {
-        return {Skill::Hold, DecisionReason::EmergencyStop};
+        return safe_hold(DecisionReason::EmergencyStop);
     }
     if (!world.valid || !std::isfinite(world.hp_ratio) ||
         world.hp_ratio < 0.0 || world.hp_ratio > 1.0 || world.ammo < 0) {
-        return {Skill::Hold, DecisionReason::InvalidWorld};
+        return safe_hold(DecisionReason::InvalidWorld);
     }
     if (now_ms < world.timestamp_ms ||
         now_ms - world.timestamp_ms > config.max_snapshot_age_ms) {
-        return {Skill::Hold, DecisionReason::StaleWorld};
+        return safe_hold(DecisionReason::StaleWorld);
     }
     const bool known_match_phase =
         world.match_phase == MatchPhase::Preparation ||
@@ -28,51 +45,120 @@ Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
         world.robot_life_state == RobotLifeState::Dead ||
         world.robot_life_state == RobotLifeState::Weak;
     if (!known_match_phase || !known_life_state) {
-        return {Skill::Hold, DecisionReason::LifecycleUnknown};
+        return safe_hold(DecisionReason::LifecycleUnknown);
     }
     if (world.match_phase != MatchPhase::Running) {
-        return {Skill::Hold, DecisionReason::MatchNotRunning};
+        return safe_hold(DecisionReason::MatchNotRunning);
     }
     if (world.robot_life_state == RobotLifeState::Dead) {
-        return {Skill::Hold, DecisionReason::RobotDead};
+        return safe_hold(DecisionReason::RobotDead);
     }
+
+    // 赛规 §3.3.2.2（35 页）：虚弱状态仅允许 Hold 或前往己方补给区解虚弱，
+    // 且严禁任何自瞄索敌或射击建议。
     if (world.robot_life_state == RobotLifeState::Weak) {
-        return {Skill::Hold, DecisionReason::RobotWeak};
+        if (candidate.skill == Skill::RecoverWeakness &&
+            mask.allows(Skill::RecoverWeakness) && world.navigation_available) {
+            Decision approved = candidate;
+            approved.aim_policy = AimPolicy::None;
+            approved.fire_policy = FirePolicy::HoldFire;
+            if (world.derived.in_tunnel_corridor) {
+                approved.chassis_mode = ChassisMode::AlignStraight;
+            } else if (approved.chassis_mode == ChassisMode::Stop ||
+                       approved.chassis_mode == ChassisMode::SpinVariable) {
+                approved.chassis_mode = ChassisMode::FastMove;
+            }
+            if (!world.hardware.chassis_power_on) {
+                approved.chassis_mode = ChassisMode::Stop;
+            }
+            return approved;
+        }
+        return safe_hold(DecisionReason::RobotWeak);
     }
+
     if (!mask.allows(candidate.skill)) {
-        return {Skill::Hold, DecisionReason::MaskedAction};
+        return safe_hold(DecisionReason::MaskedAction);
     }
+
     switch (candidate.skill) {
     case Skill::Hold:
         break;
     case Skill::Patrol:
     case Skill::Retreat:
     case Skill::OpeningCapture:
-    case Skill::RecoverWeakness:
         if (!world.navigation_available) {
-            return {Skill::Hold, DecisionReason::MaskedAction};
+            return safe_hold(DecisionReason::MaskedAction);
+        }
+        break;
+    case Skill::RecoverWeakness:
+        if (!world.navigation_available ||
+            (!state.weakness_recovery_active &&
+             world.hp_ratio >= config.retreat_exit_hp_ratio)) {
+            return safe_hold(DecisionReason::MaskedAction);
         }
         break;
     case Skill::DefendCentral:
     case Skill::RecaptureCentral:
         if (!world.navigation_available ||
             !central_zone_usable(world.central_zone, now_ms,
-                                 config.max_snapshot_age_ms) ||
+                                 config.max_event_age_ms) ||
             world.central_zone.controlled_by_ally !=
-                (candidate.skill == Skill::DefendCentral))
-            return {Skill::Hold, DecisionReason::MaskedAction};
+                (candidate.skill == Skill::DefendCentral)) {
+            return safe_hold(DecisionReason::MaskedAction);
+        }
         break;
     case Skill::Pursue:
         if (!world.navigation_available || !world.enemy_visible ||
             !world.enemy_confirmed || world.ammo <= 0 ||
             world.hp_ratio <= config.retreat_hp_ratio) {
-            return {Skill::Hold, DecisionReason::MaskedAction};
+            return safe_hold(DecisionReason::MaskedAction);
+        }
+        if (config.opening_enabled &&
+            (world.hp_ratio <= config.short_pursue_min_hp_ratio ||
+             world.ammo < config.short_pursue_min_ammo ||
+             !central_zone_usable(world.central_zone, now_ms,
+                                  config.max_event_age_ms) ||
+             !world.central_zone.controlled_by_ally ||
+             world.central_zone.enemy_activating ||
+             !short_pursue_target_safe(world, now_ms, config))) {
+            return safe_hold(DecisionReason::MaskedAction);
         }
         break;
     case Skill::Count:
-        return {Skill::Hold, DecisionReason::MaskedAction};
+        return safe_hold(DecisionReason::MaskedAction);
     }
-    return candidate;
+
+    // 4 通道正交意图硬安全钳位（任何策略或未来 RL 均不可绕过）。
+    Decision approved = candidate;
+    if (approved.skill == Skill::Hold || !world.hardware.chassis_power_on) {
+        approved.chassis_mode = ChassisMode::Stop;
+    } else {
+        if (world.derived.in_tunnel_corridor &&
+            approved.chassis_mode == ChassisMode::SpinVariable) {
+            approved.chassis_mode = ChassisMode::AlignStraight;
+        }
+        const bool power_fresh = channel_fresh(
+            world.hardware.power_heat_valid,
+            world.hardware.power_heat_timestamp_ms, now_ms,
+            config.max_fast_age_ms);
+        if (power_fresh &&
+            world.hardware.buffer_energy_j < config.buffer_energy_eco_j &&
+            approved.chassis_mode != ChassisMode::AlignStraight) {
+            approved.chassis_mode = ChassisMode::EcoSave;
+        }
+    }
+
+    const bool heat_fresh = channel_fresh(
+        world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
+        now_ms, config.max_fast_age_ms);
+    if (world.ammo <= 0 || !world.hardware.shooter_power_on ||
+        (heat_fresh &&
+         world.hardware.shooter_heat + config.heat_soft_margin >=
+             world.hardware.shooter_heat_limit)) {
+        approved.fire_policy = FirePolicy::HoldFire;
+    }
+
+    return approved;
 }
 
 } // 命名空间 foray_decision

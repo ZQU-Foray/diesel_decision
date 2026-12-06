@@ -58,30 +58,31 @@ void policy_and_safety()
     check(run_decision(w, 20, state, config).reason ==
               DecisionReason::CentralZoneUnobserved,
           "missing zone observation must hold");
-    w = world(300, true);
+    // 1 Hz 0x0101 超时默认 2200 ms，3000 ms 时时间戳为 0 的观测必须判过期。
+    w = world(3000, true);
     w.central_zone.timestamp_ms = 0;
-    check(run_decision(w, 300, state, config).skill == Skill::Hold,
+    check(run_decision(w, 3000, state, config).skill == Skill::Hold,
           "stale zone observation must hold");
-    w = world(310, true);
+    w = world(3010, true);
     w.central_zone.ally_progress = 6;
-    check(run_decision(w, 310, state, config).skill == Skill::Hold,
+    check(run_decision(w, 3010, state, config).skill == Skill::Hold,
           "out-of-range capture progress must hold");
-    w = world(320, true);
+    w = world(3020, true);
     w.hp_ratio = 0.2;
-    check(run_decision(w, 320, state, config).skill == Skill::Retreat,
+    check(run_decision(w, 3020, state, config).skill == Skill::Retreat,
           "low HP must interrupt central defense");
-    w = world(330, true);
+    w = world(3030, true);
     w.emergency_stop = true;
-    check(run_decision(w, 330, state, config).reason ==
+    check(run_decision(w, 3030, state, config).reason ==
               DecisionReason::EmergencyStop,
           "emergency stop must override central defense");
-    w = world(340, true);
+    w = world(3040, true);
     ActionMask forged;
     forged.set(Skill::DefendCentral, true);
     w.central_zone.valid = false;
     check(enforce_safety(w, forged,
                          {Skill::DefendCentral, DecisionReason::Selected},
-                         340, config).skill == Skill::Hold,
+                         3040, config).skill == Skill::Hold,
           "safety gate must reject a forged defense mask");
 }
 

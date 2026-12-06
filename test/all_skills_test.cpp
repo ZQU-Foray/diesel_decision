@@ -47,9 +47,9 @@ void recovery(const std::string &xml)
     w.hp_ratio = 0.4;
     check(step(e, Skill::Retreat, w, 20).phase == ExecutionPhase::Running,
           "below exit must wait");
-    w.hp_ratio = 0.5;
+    w.hp_ratio = 1.0;
     check(step(e, Skill::Retreat, w, 30).phase == ExecutionPhase::Succeeded,
-          "exit must complete");
+          "full HP exit must complete");
     step(e, Skill::Retreat, w, 40);
     check(nav.goals().size() == 1, "must not resubmit completed skill");
 }

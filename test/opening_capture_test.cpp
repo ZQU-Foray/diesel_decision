@@ -52,9 +52,9 @@ void policy()
     check(run_decision(w, 10, state, c).skill == Skill::Retreat,
           "low HP must interrupt opening");
     w.timestamp_ms = 20;
-    w.hp_ratio = 0.8;
+    w.hp_ratio = 1.0;
     check(run_decision(w, 20, state, c).skill == Skill::OpeningCapture,
-          "opening must resume after HP recovers");
+          "opening must resume after full HP recovery");
     w.timestamp_ms = 25;
     w.navigation_available = false;
     check(run_decision(w, 25, state, c).skill == Skill::Hold,

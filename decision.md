@@ -20,6 +20,8 @@ Validation: 本条为需求冻结与跨仓接口清单提交，尚未改动 C++ 
 
 2026-12-06 Commit 2 落地：`types.hpp` 新增 4 通道正交意图（`ChassisMode / AimPolicy / FirePolicy`）、2027 真实协议分通道观测与分级看门狗参数（1 Hz=2200 ms、3 Hz=1000 ms、10 Hz=400 ms、定位=250 ms）；新增 `state_estimator` 实现红蓝方中心对称镜像、复活虚弱 30 s 无敌推导机、中央区 0–5 进度积分校准与 42mm 受击 DPS 估计，并新增 `foray_state_estimator_test`。全部 21 个 C++ 源文件/测试通过 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查；运行时 `ctest` 待 Ubuntu 执行。
 
+2026-12-06 Commit 3 落地：统一 L5-b/a/c 链路，彻底消除 `hysteresis.cpp` 绕开 `decide()` 的架构分裂；`Weak` 安全门放行 `RecoverWeakness` 且强制 `AimPolicy::None + FirePolicy::HoldFire`；撤退与解虚弱默认回满血（100%）出山；中央区观测切至 1 Hz `max_event_age_ms=2200 ms`；实现残局最后 15 s 拼控区调制、42mm 高威胁提前撤退、有条件短距前压（2.5 m 半径 + R45 禁区围栏 + 5 s 上限）与 4 通道硬安全钳位（隧道禁陀螺、低缓冲能量切 `EcoSave`、近 260 热限软停火）。全部核心源码与测试通过 ARM GCC C++17 严检。
+
 ## Decision
 
 Date: 2026-12-02

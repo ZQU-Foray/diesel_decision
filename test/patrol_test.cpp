@@ -156,12 +156,13 @@ void test_safety_and_unsupported(const std::string &xml)
     require(tick(executor, Skill::Retreat, 30).phase == ExecutionPhase::Failed,
             "missing retreat point must fail explicitly");
     world = world_at(0);
-    require(executor.tick({Skill::Patrol, DecisionReason::Selected}, world, 400)
+    // 10 Hz 主通道超时默认 400 ms，500 ms 时必须拦截过期输入。
+    require(executor.tick({Skill::Patrol, DecisionReason::Selected}, world, 500)
                     .requested == Skill::Hold,
             "stale input must not start patrol");
-    world = world_at(410);
+    world = world_at(510);
     world.navigation_available = false;
-    require(executor.tick({Skill::Patrol, DecisionReason::Selected}, world, 410)
+    require(executor.tick({Skill::Patrol, DecisionReason::Selected}, world, 510)
                     .requested == Skill::Hold,
             "unavailable navigation must block patrol");
 }

@@ -3,81 +3,116 @@
 #include <cmath>
 
 namespace foray_decision {
+namespace {
+
+constexpr double kFullHpEps = 1e-6;
+
+bool valid_config(const DecisionConfig &config)
+{
+    return std::isfinite(config.retreat_hp_ratio) &&
+           std::isfinite(config.retreat_exit_hp_ratio) &&
+           config.retreat_hp_ratio >= 0.0 &&
+           config.retreat_hp_ratio < config.retreat_exit_hp_ratio &&
+           config.retreat_exit_hp_ratio <= 1.0 &&
+           std::isfinite(config.short_pursue_max_radius_m) &&
+           config.short_pursue_max_radius_m > 0.0 &&
+           std::isfinite(config.central_zone_radius_m) &&
+           config.central_zone_radius_m > 0.0;
+}
+
+} // 匿名命名空间
 
 Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
                       DecisionState &state, const DecisionConfig &config)
 {
-    const ActionMask mask = compute_action_mask(world, now_ms, config);
-    // 复用安全门的状态检查；异常或急停期间不使用血量更新历史状态。
-    const Decision checked = enforce_safety(
-        world, mask, {Skill::Hold, DecisionReason::Selected}, now_ms, config);
-    if (checked.reason != DecisionReason::Selected) {
-        // 新对局、阵亡或复活虚弱都会终止上一生命阶段的行为锁定。
-        if (checked.reason == DecisionReason::MatchNotRunning ||
-            checked.reason == DecisionReason::RobotDead ||
-            checked.reason == DecisionReason::RobotWeak) {
-            state.retreat_active = false;
-            if (checked.reason == DecisionReason::MatchNotRunning)
-                state.opening_complete = false;
-        }
-        return checked;
+    // 先检查基础异常与生命周期：坏数据或急停绝不污染跨周期锁存状态。
+    const ActionMask raw_mask =
+        compute_action_mask(world, state, now_ms, config);
+    const Decision probe = enforce_safety(
+        world, state, raw_mask, {Skill::Hold, DecisionReason::Selected}, now_ms,
+        config);
+
+    if (probe.reason == DecisionReason::EmergencyStop ||
+        probe.reason == DecisionReason::InvalidWorld ||
+        probe.reason == DecisionReason::StaleWorld ||
+        probe.reason == DecisionReason::LifecycleUnknown) {
+        return probe;
     }
 
-    if (!std::isfinite(config.retreat_hp_ratio) ||
-        !std::isfinite(config.retreat_exit_hp_ratio) ||
-        config.retreat_hp_ratio < 0.0 ||
-        config.retreat_hp_ratio >= config.retreat_exit_hp_ratio ||
-        config.retreat_exit_hp_ratio > 1.0) {
-        return {Skill::Hold, DecisionReason::InvalidConfig};
+    if (probe.reason == DecisionReason::MatchNotRunning) {
+        state = DecisionState{};
+        return probe;
     }
 
-    if (world.hp_ratio <= config.retreat_hp_ratio) {
-        state.retreat_active = true;
-    } else if (world.hp_ratio >= config.retreat_exit_hp_ratio) {
+    if (probe.reason == DecisionReason::RobotDead) {
         state.retreat_active = false;
+        state.weakness_recovery_active = false;
+        state.short_pursue_active = false;
+        return probe;
     }
 
-    if (world.main_zone_captured &&
-        central_zone_usable(world.central_zone, now_ms,
-                            config.max_snapshot_age_ms) &&
-        world.central_zone.controlled_by_ally)
-        state.opening_complete = true;
+    if (!valid_config(config)) {
+        return Decision{Skill::Hold, DecisionReason::InvalidConfig,
+                        ChassisMode::Stop, AimPolicy::None,
+                        FirePolicy::HoldFire};
+    }
 
-    if (!state.retreat_active) {
-        if (config.opening_enabled && !state.opening_complete) {
-            const Decision candidate =
-                mask.allows(Skill::OpeningCapture)
-                    ? Decision{Skill::OpeningCapture,
-                               DecisionReason::OpeningCapturePending}
-                    : Decision{Skill::Hold,
-                               DecisionReason::NavigationUnavailable};
-            return enforce_safety(world, mask, candidate, now_ms, config);
+    // 赛规 §3.3.2.2：复活虚弱时清除上一生命期普通锁存，但锁存虚弱回满状态，
+    // 使刷卡解虚弱后继续留在补给区回满血（100%）再重返战场。
+    if (world.robot_life_state == RobotLifeState::Weak) {
+        state.retreat_active = false;
+        state.short_pursue_active = false;
+        state.weakness_recovery_active = true;
+    } else {
+        if (state.weakness_recovery_active &&
+            world.hp_ratio + kFullHpEps >= config.retreat_exit_hp_ratio) {
+            state.weakness_recovery_active = false;
         }
-        if (config.opening_enabled) {
-            if (!central_zone_usable(world.central_zone, now_ms,
-                                     config.max_snapshot_age_ms))
-                return {Skill::Hold, DecisionReason::CentralZoneUnobserved};
-            const Decision candidate =
-                world.central_zone.controlled_by_ally
-                    ? Decision{Skill::DefendCentral,
-                               DecisionReason::CentralZoneDefending}
-                    : Decision{Skill::RecaptureCentral,
-                               DecisionReason::CentralZoneRecapture};
-            return enforce_safety(world, mask, candidate, now_ms, config);
+
+        const bool high_threat =
+            world.derived.heavy_hit_recent ||
+            world.derived.recent_dps >= config.high_dps_retreat_threshold;
+        if (!state.weakness_recovery_active) {
+            if (world.hp_ratio <= config.retreat_hp_ratio ||
+                (high_threat &&
+                 world.hp_ratio <= config.high_threat_retreat_hp_ratio)) {
+                state.retreat_active = true;
+            } else if (world.hp_ratio + kFullHpEps >=
+                       config.retreat_exit_hp_ratio) {
+                state.retreat_active = false;
+            }
         }
-        return run_decision(world, now_ms, config);
-    }
-    if (!mask.allows(Skill::Retreat)) {
-        // 无法导航时先保持，恢复导航后仍需继续完成血量恢复。
-        return {Skill::Hold, DecisionReason::NavigationUnavailable};
+
+        const bool zone_fresh = central_zone_usable(world.central_zone, now_ms,
+                                                    config.max_event_age_ms);
+        const bool rfid_fresh = channel_fresh(world.hardware.rfid_valid,
+                                              world.hardware.rfid_timestamp_ms,
+                                              now_ms, config.max_medium_age_ms);
+        const bool capture_confirmed =
+            world.main_zone_captured ||
+            (rfid_fresh && world.hardware.rfid_central_zone);
+        if (capture_confirmed && zone_fresh &&
+            world.central_zone.controlled_by_ally) {
+            state.opening_complete = true;
+        }
     }
 
-    const Decision candidate{Skill::Retreat,
-                             world.hp_ratio <= config.retreat_hp_ratio
-                                 ? DecisionReason::LowHp
-                                 : DecisionReason::RecoveringHp};
-    // 撤退锁定期间不参与普通评分，但最终输出仍须经过安全门。
-    return enforce_safety(world, mask, candidate, now_ms, config);
+    // 统一经过 L5-b -> L5-a -> L5-c，不再绕开战术层。
+    const ActionMask mask = compute_action_mask(world, state, now_ms, config);
+    const Decision candidate = decide(world, state, mask, now_ms, config);
+    const Decision approved =
+        enforce_safety(world, state, mask, candidate, now_ms, config);
+
+    if (approved.skill == Skill::Pursue) {
+        if (!state.short_pursue_active) {
+            state.short_pursue_active = true;
+            state.short_pursue_started_ms = now_ms;
+        }
+    } else {
+        state.short_pursue_active = false;
+    }
+
+    return approved;
 }
 
 } // 命名空间 foray_decision

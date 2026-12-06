@@ -455,8 +455,8 @@ struct Decision {
 struct DecisionConfig {
     // 基础撤退与看门狗参数（后续随实车与回放标定调整）。
     double retreat_hp_ratio = 0.30; // 演示进入阈值 30% = 120 HP。
-    // 10 Hz 主通道超时 250 ms（Commit 3 升级策略后与分通道看门狗联动）。
-    std::uint64_t max_snapshot_age_ms = 250;
+    // 10 Hz 裁判主通道（0x0201/0202/0208）超时；协议第 4 页常态延迟 130–200 ms。
+    std::uint64_t max_snapshot_age_ms = 400;
     // 2027 通信协议表 1-5（5–6 页）分级看门狗默认值：
     // 1 Hz 通道（0x0001 / 0x0101）含 200 ms 网络延迟留余量。
     std::uint64_t max_event_age_ms = 2200;
@@ -470,8 +470,9 @@ struct DecisionConfig {
     int patrol_score = 10;
     int pursue_score = 50;
     int retreat_score = 100;
-    // 演示退出阈值；Commit 3 将按 M1 需求升至 1.0（回满再出山）。
-    double retreat_exit_hp_ratio = 0.50;
+    // 用户拍板（2026-12-06）：补给区回血 25%/s（赛规 §3.3.2.1 第 35 页），
+    // 为防范 42mm 单发 200 伤秒杀，默认回满（100%）再出山。
+    double retreat_exit_hp_ratio = 1.0;
     bool opening_enabled = false; // 未配置赛场路线时保留通用原型行为。
 
     // RMUL 2027 3V3 场地与规则参数（来源：赛规 V1.0.0 与导航区域表）。

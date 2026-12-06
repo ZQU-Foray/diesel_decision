@@ -37,12 +37,12 @@
 │   ├── recapture_central.xml 失控后直达中央区并等待重新控制
 │   └── hold.xml            旧任务停止后的保持
 ├── src/
-│   ├── skill_layer.cpp     L5-b：动作前置条件、生命周期权限与 mask
-│   ├── tactical_layer.cpp  L5-a：规则效用打分与获胜原因
-│   ├── safety_gate.cpp     L5-c：基础安全与生命周期独立复核
+│   ├── skill_layer.cpp     L5-b：动作前置条件、虚弱解封与2027短距前压同源mask
+│   ├── tactical_layer.cpp  L5-a：统一6态动态效用评分与4通道正交意图生成
+│   ├── safety_gate.cpp     L5-c：基础安全、生命周期与4通道硬安全钳位复核
 │   ├── state_estimator.cpp 2027态势估计器：红蓝镜像、虚弱/进度/受击压力推导
 │   ├── decision_engine.cpp 无状态三层调用顺序
-│   ├── hysteresis.cpp      有状态撤退滞回与异常保护
+│   ├── hysteresis.cpp      有状态锁存编排（滞回/虚弱回满/开局/短距前压计时）
 │   ├── mock_navigation.cpp 可控时延、失败与取消反馈
 │   ├── diesel_navigation_backend.cpp 导航引擎状态与速度指令适配
 │   ├── skill_executor.cpp  行为树节点与单机器人调度

@@ -23,7 +23,7 @@ WorldSnapshot normal_world()
     world.match_phase = MatchPhase::Running;
     world.robot_life_state = RobotLifeState::Alive;
     world.hp_ratio = 1.0;
-    world.ammo = 20;
+    world.ammo = 750;
     world.navigation_available = true;
     world.enemy_visible = true;
     world.enemy_confirmed = true;
@@ -36,18 +36,18 @@ void expect(const Decision &result, Skill skill, DecisionReason reason)
             "unexpected skill or reason in hysteresis scenario");
 }
 
-void test_threshold_sequence()
+void test_full_hp_exit_sequence()
 {
     auto world = normal_world();
     DecisionState state;
-    // 同一机器人在多个周期共享同一个状态，目标一直存在以验证追击不会抢占。
-    const double hp[] = {0.8, 0.30, 0.31, 0.29, 0.49, 0.50, 0.40};
+    // 默认配置为 <=30% 进入撤退、回满 100% 再出山。
+    const double hp[] = {0.8, 0.30, 0.31, 0.50, 0.90, 1.00, 0.60};
     const Skill skills[] = {Skill::Pursue,  Skill::Retreat, Skill::Retreat,
                             Skill::Retreat, Skill::Retreat, Skill::Pursue,
                             Skill::Pursue};
     const DecisionReason reasons[] = {
         DecisionReason::ConfirmedEnemy, DecisionReason::LowHp,
-        DecisionReason::RecoveringHp,   DecisionReason::LowHp,
+        DecisionReason::RecoveringHp,   DecisionReason::RecoveringHp,
         DecisionReason::RecoveringHp,   DecisionReason::ConfirmedEnemy,
         DecisionReason::ConfirmedEnemy};
     for (std::size_t i = 0; i < sizeof(hp) / sizeof(hp[0]); ++i) {
@@ -56,7 +56,7 @@ void test_threshold_sequence()
         expect(run_decision(world, world.timestamp_ms, state), skills[i],
                reasons[i]);
     }
-    require(!state.retreat_active, "exit threshold must release retreat");
+    require(!state.retreat_active, "full HP exit threshold must release retreat");
     world.hp_ratio = 0.31;
     expect(run_decision(world, world.timestamp_ms), Skill::Pursue,
            DecisionReason::ConfirmedEnemy);
@@ -70,9 +70,9 @@ void test_interruptions_preserve_state()
     expect(run_decision(world, 1000, state), Skill::Retreat,
            DecisionReason::LowHp);
 
-    // 即使坏数据声称血量恢复，也不能解除之前的撤退锁定。
-    world.hp_ratio = 0.9;
-    expect(run_decision(world, 1300, state), Skill::Hold,
+    // 即使坏数据声称满血，也不能解除之前的撤退锁定。
+    world.hp_ratio = 1.0;
+    expect(run_decision(world, 1500, state), Skill::Hold,
            DecisionReason::StaleWorld);
     world.emergency_stop = true;
     expect(run_decision(world, 1000, state), Skill::Hold,
@@ -92,7 +92,7 @@ void test_interruptions_preserve_state()
     world.navigation_available = true;
     expect(run_decision(world, 1000, state), Skill::Retreat,
            DecisionReason::RecoveringHp);
-    world.hp_ratio = 0.5;
+    world.hp_ratio = 1.0;
     expect(run_decision(world, 1000, state), Skill::Pursue,
            DecisionReason::ConfirmedEnemy);
 }
@@ -102,7 +102,7 @@ void test_bad_data_cannot_enter_retreat()
     auto world = normal_world();
     DecisionState state;
     world.hp_ratio = 0.1;
-    expect(run_decision(world, 1300, state), Skill::Hold,
+    expect(run_decision(world, 1500, state), Skill::Hold,
            DecisionReason::StaleWorld);
     require(!state.retreat_active, "stale low HP must not activate retreat");
     expect(run_decision(world, 999, state), Skill::Hold,
@@ -158,7 +158,6 @@ void test_retreat_beats_custom_scores()
     auto world = normal_world();
     DecisionState state;
     DecisionConfig config;
-    // 调高追击分数，撤退锁定仍然优先于普通评分。
     config.retreat_score = 0;
     config.pursue_score = 1000;
     world.hp_ratio = 0.3;
@@ -173,7 +172,7 @@ void test_retreat_beats_custom_scores()
            DecisionReason::RecoveringHp);
 }
 
-void test_lifecycle_resets_latches()
+void test_weakness_and_lifecycle_resets()
 {
     auto world = normal_world();
     DecisionState state;
@@ -188,19 +187,30 @@ void test_lifecycle_resets_latches()
     require(!state.retreat_active,
             "death must clear behavior latches from the previous life");
 
+    // 复活虚弱 -> 顶无敌冲补给区；刷卡转 Alive 但仅 60% 血时须继续回满再出山。
     world.robot_life_state = RobotLifeState::Weak;
-    expect(run_decision(world, 1000, state), Skill::Hold,
-           DecisionReason::RobotWeak);
+    world.hp_ratio = 0.2;
+    expect(run_decision(world, 1000, state), Skill::RecoverWeakness,
+           DecisionReason::RecoverWeakness);
+    require(state.weakness_recovery_active,
+            "weakness must latch full-HP supply recovery");
+
     world.robot_life_state = RobotLifeState::Alive;
-    world.hp_ratio = 0.8;
+    world.hp_ratio = 0.6;
+    expect(run_decision(world, 1000, state), Skill::RecoverWeakness,
+           DecisionReason::RecoverWeakness);
+
+    world.hp_ratio = 1.0;
     expect(run_decision(world, 1000, state), Skill::Pursue,
            DecisionReason::ConfirmedEnemy);
+    require(!state.weakness_recovery_active,
+            "full HP must clear weakness recovery latch");
 
     world.match_phase = MatchPhase::Ended;
     expect(run_decision(world, 1000, state), Skill::Hold,
            DecisionReason::MatchNotRunning);
-    require(!state.retreat_active,
-            "leaving the running phase must clear retreat latch");
+    require(!state.retreat_active && !state.weakness_recovery_active,
+            "leaving the running phase must clear latches");
 }
 
 } // 匿名命名空间
@@ -208,12 +218,12 @@ void test_lifecycle_resets_latches()
 int main()
 {
     try {
-        test_threshold_sequence();
+        test_full_hp_exit_sequence();
         test_interruptions_preserve_state();
         test_bad_data_cannot_enter_retreat();
         test_configuration_and_isolation();
         test_retreat_beats_custom_scores();
-        test_lifecycle_resets_latches();
+        test_weakness_and_lifecycle_resets();
         std::cout << "foray_hysteresis_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {
