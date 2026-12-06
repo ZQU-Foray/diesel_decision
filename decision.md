@@ -4,6 +4,24 @@
 
 Date: 2026-12-06
 
+Context: M2.5 轻仿真基准已完成去偏并 12/12 CTest 与 6/6 CI 全绿，但 2D 区域轻仿真不含真实障碍栅格与 A* 规划，无法验证 820 mm 隧道通过性、真实代价图障碍避让及绕外路闭环；同时本机 Ubuntu 尚待联网与 Docker 才能运行 3D Gazebo Fortress（`diesel_simulation`）。此外，源码审阅 `diesel_navigation` 的 `nav_engine.cpp`、`costmap.cpp`、`regions.cpp` 与实测 `rmul_2027.pgm` 暴露出三项必须修正的真实工程缺陷：
+1. 原 `no_tunnel.yaml` / `TunnelBypassed` 仅让行为树跳过隧道入口/出口路点、直发中央区 `(6.0, 4.0)`，但 `DieselNavigationBackend` 未通知 `NavEngine` 关闭 `force_open` 隧道区域，真实地图下 A* 仍会因 `prefer_weight=0.5` 自动穿越被堵或擦顶的隧道；
+2. `diesel::nav::Costmap::stamp_obstacles()` 在叠画动态障碍后调用 `save_base()` 且空列表直接返回，若直接在主地图上反复叠画会导致旧动态障碍永久残留；
+3. 原 `retreat_point: [0.8, 7.2]` 在真实 `rmul_2027.pgm` 中离墙净空仅 `0.340 m`（紧贴 `robot_radius = 0.32 m`），且 `enemy_supply_forbidden` 旧占位 `y_max=2.50` 比官方 STEP 镜像 `[9.50, 0.00, 12.00, 2.00]` 多出 `0.50 m`。
+
+Decision: 在 `feat/rmul2027-m3a-realmap` 分支先推进 M3-A（真实 STEP 地图全链路闭环），待 Ubuntu 具备 Docker 后再推进 M3-B（Gazebo 3D 联调）：
+1. 按官方 `RMUL2027_3V3_V1.0.0.stp`（`diesel_simulation` `parameters.json`）校准 `retreat_point` 为 `(1.25, 6.75)`（实图净空 `0.936 m`）、`enemy_supply_forbidden` 为 `[9.50, 0.00, 12.00, 2.00]`；
+2. 扩展 `DieselNavigationBackend`：内部保持不可变静态底图 `static_map_`、动态叠画工作图 `active_map_` 与按 `robot_radius` 膨胀并同步区域表的查询层 `query_map_`；新增 `set_dynamic_obstacles()`、`set_tunnel_enabled(bool)` 与 `current_path()`，并在 `diesel_decision_node` 周期内将 `tunnel_bypass_active` 实时同步至导航后端；
+3. 新增加载真实 2.5 cm `rmul_2027.pgm` 与官方参数的 `diesel_real_map_integration_test`（CTest）与中文诊断入口 `diesel_real_map_demo`（兼容 `scripts/analyze_trace.py`），在 20 Hz 闭环中完整串联状态估计、决策、自愈恢复、行为树、动态防守评分与真实 `NavEngine` 运动积分，覆盖红/蓝穿隧道、动态堵洞自动绕外路与中央区动态障碍避障四项硬核场景。
+
+Breaking Changes: 无破坏性 API 变更；`enemy_supply_forbidden` 默认矩形由 `y_max=2.50` 校准为官方 STEP `2.00`，`retreat_point` 默认由 `(0.8, 7.2)` 校准为 `(1.25, 6.75)`，向后兼容既有测试与冒烟脚本。
+
+Validation: 本条为 M3-A 需求冻结与坐标校准提交；后续完成后端扩展与真实地图闭环测试后，执行全量本机静态检查及 Ubuntu ROS 2 Jazzy `colcon build` + `ctest`（预期 13/13）+ 两项 ROS 冒烟验收。
+
+## Decision
+
+Date: 2026-12-06
+
 Context: M2 PR 6/6 CI 全绿且 120 局轻仿真基准零安全违规，但在「重装 42mm 高压压制」场景中观察到两处可优化短板：(1) 底盘缓冲能量仅设单阈值 `< 25 J` 切节能，容易在临界值附近反复抖动导致小陀螺频繁中断；(2) 当敌方 1 号重装在中央区外持续倾泻 200 伤 42mm 弹丸时，我方因敌未踩圈默认停留在节流点射 `Conserve`，压制效率偏低；同时缺少一键中文复盘工具直观审阅 JSONL 黑匣子日志。
 
 Decision: 在 `feat/rmul2027-m2-tuning` 分支推进 M2.5：

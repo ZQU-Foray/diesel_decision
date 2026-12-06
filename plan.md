@@ -2,6 +2,16 @@
 
 系统集成的阶段顺序、跨仓依赖和验收门槛见 [execution_plan.md](execution_plan.md)。后续执行以该文档为总路径，本文件继续记录逐阶段进度与证据。
 
+## M3-A：真实 RMUL 2027 STEP 地图全链路闭环（2026-12-06 启动）
+
+分支：`feat/rmul2027-m3a-realmap`（基于 `feat/rmul2027-m2-tuning` `53edf28`，M2.5 已 6/6 CI 全绿）。
+
+- [x] 盘点 `diesel_navigation` 核心引擎源码（`nav_engine.cpp` / `costmap.cpp` / `regions.cpp` / `astar_planner.cpp`）并实测真实 `rmul_2027.pgm` 各关键点离墙净空
+- [x] Commit 1：冻结 M3-A 需求与工程决策，按官方 `RMUL2027_3V3_V1.0.0.stp` 校准 `retreat_point`、`enemy_supply_forbidden` 与参考开局路点
+- [ ] Commit 2：扩展 `DieselNavigationBackend`（静态底图与动态障碍分离、运行时 `set_tunnel_enabled`、膨胀 `query_map_`、`current_path()`），同步接入 `diesel_decision_node` 与单测
+- [ ] Commit 3：新增真实 STEP 地图全链路闭环测试 `test/real_map_integration_test.cpp` 与中文诊断 CLI `examples/real_map_demo.cpp`（4 场景 + 黑匣子导出）
+- [ ] 本机 `clang-format` / `ruff` / GCC 15 全量严检与 Ubuntu ROS 2 Jazzy `colcon build` + `ctest`（预期 13/13）+ `diesel_real_map_demo` + 两项 ROS 冒烟实测验收
+
 ## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 启动）
 
 分支：`feat/rmul2027-m2-tuning`（基于 `feat/rmul2027-m2` `09a006a`，M2 PR 已 6/6 CI 全绿）。

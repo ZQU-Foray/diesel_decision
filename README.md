@@ -6,6 +6,38 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 
 决定「做什么」，但只输出**意图**——安全包络由技能层与安全门强制。
 
+## M3-A：真实 RMUL 2027 STEP 地图全链路闭环与动态障碍联调（2026-12-06 冻结）
+
+在 M2.5（`feat/rmul2027-m2-tuning`，12/12 CTest 与 6/6 CI 全绿）基础上，接入兄弟仓 `diesel_navigation`
+的官方 2.5 cm `rmul_2027.pgm`（来源 `RMUL2027_3V3_V1.0.0.stp`）与 `NavEngine` A* + 纯追踪控制器，补齐纯 2D
+轻量博弈仿真无法验证的真实几何障碍、820 mm 隧道通过性、禁隧道绕外路与真实代价图动态避障闭环：
+
+1. **官方 STEP 场地坐标校准（替换原型占位点）**：
+   - 己方补给区撤退/出生点 `retreat_point` 校准为红方官方出生点 `(1.25, 6.75)`（来源 `diesel_simulation`
+     `parameters.json`），在真实 `rmul_2027.pgm` 中离墙净空由旧占位 `(0.80, 7.20)` 的 `0.340 m` 提升至 `0.936 m`；
+   - 对方补给禁区硬围栏 `enemy_supply_forbidden` 校准为 `[9.50, 0.00, 12.00, 2.00]`（红补给区 `[0.0, 2.5] × [6.0, 8.0]`
+     的 180° 中心镜像）；
+   - 红方开局隧道参考点位校准为入口 `(2.40, 7.46)`、出口 `(4.60, 7.46)`（实图净空均 `0.459 m` > 车体半径 `0.32 m`）、
+     中央区占领点 `(6.00, 4.00)`（`config/decision.yaml` 中 `opening_enabled` 仍默认 `false`，不破坏通用冒烟）。
+2. **`DieselNavigationBackend` 动态障碍注入、运行时隧道开关与膨胀代价查询**：
+   - 保留静态底图 `static_map_` 与实时工作图 `active_map_` 分离，提供 `set_dynamic_obstacles(...)` 安全叠画/清除动态障碍
+     （避免 `diesel::nav::Costmap::stamp_obstacles()` 直接覆盖基准底图导致障碍残留）；
+   - 新增运行时隧道开关 `set_tunnel_enabled(bool)` 并在 `diesel_decision_node` 中与 `state_.tunnel_bypass_active`
+     同步——修复原 `no_tunnel.yaml` / `TunnelBypassed` 仅跳过中间隧道点、但 `NavEngine` 仍自动走 `force_open`
+     隧道的真实缺陷；
+   - 维护与 `NavEngine::build_safe_map()` 同源的膨胀查询层 `query_map_`，使 `query_map_cost()`（供 `DefendPointScorer`
+     消费）准确反映车体半径膨胀、动态障碍占位与隧道启用状态；同时暴露只读 `current_path()` 供轨迹诊断。
+3. **真实 STEP 地图全链路闭环集成测试与中文诊断 CLI**：
+   - 当同时启用 `DIESEL_BUILD_SKILLS=ON` 与 `DIESEL_NAV_SOURCE_DIR` 时构建 `diesel_real_map_integration_test`
+     （纳入 CTest）与中文演示入口 `diesel_real_map_demo`（支持 `--dump-trace <路径.jsonl>` 对接 `scripts/analyze_trace.py`）；
+   - 加载真实 `rmul_2027.pgm` + `shared.yaml` + `rmul_2027.yaml` + `rmul_2027.regions.txt`，20 Hz 闭环串联真实
+     `StateEstimator` → `run_decision` → `FailureRecovery` → `SkillExecutor`（`sentry_main.xml`）→ `DefendPointScorer`
+     → `DieselNavigationBackend`（真实 A* 与纯追踪速度积分），验证四项真实几何场景且全程零静/动态碰墙：
+     1. 红方开局穿 820 mm 上隧道（验证命中官方 A3 窗口 `x∈[3.325,3.675], y∈[7.06,7.86]`、洞内强制 `AlignStraight`、出洞进圈解锁 `SpinVariable`）；
+     2. 蓝方 180° 镜像穿下隧道（`robot_id=107`，验证命中蓝方 A3 窗口 `x∈[8.325,8.675], y∈[0.14,0.94]`）；
+     3. 动态障碍堵死红方隧道出口 → `FailureRecovery` 触发 `TunnelBypassed` → 后端关闭隧道区域 → 真实 A* 规划绕红方高地南侧外路抵达中央区；
+     4. 真实中央区静态防守点被动态障碍占位 → `DefendPointScorer` 查询真实膨胀代价图避开障碍、选出可达安全点并由 `NavEngine` 无碰撞抵达。
+
 ## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 冻结）
 
 基于 M2 轻仿真基准对「重装 42mm 高压压制」场景的定量诊断，在不破坏 M1/M2 接口的前提下补齐：

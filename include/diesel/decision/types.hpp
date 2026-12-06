@@ -467,8 +467,10 @@ struct DecisionConfig {
     // 红方视角己方上隧道包围盒（来源
     // diesel_navigation/config/rmul_2027.regions.txt）。
     RectZone ally_tunnel_corridor{3.00, 7.05, 4.00, 7.87};
-    // 红方视角对方补给禁区硬围栏（赛规 R45 第 59 页，坐标待实图精标）。
-    RectZone enemy_supply_forbidden{9.50, 0.00, 12.00, 2.50};
+    // 红方视角对方补给禁区硬围栏（赛规 R45 第 59 页；来源
+    // RMUL2027_3V3_V1.0.0.stp 红补给区 [0.0, 2.5] x [6.0, 8.0] 的 180°
+    // 中心对称镜像）。
+    RectZone enemy_supply_forbidden{9.50, 0.00, 12.00, 2.00};
 
     // 2027 3V3 战术调制与安全红线参数。
     std::uint16_t endgame_time_s = 15; // 300 s 残局最后 15 s 优先拼控区。

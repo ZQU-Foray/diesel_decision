@@ -218,7 +218,7 @@ class DecisionNode : public rclcpp::Node {
             "ally_tunnel_corridor");
         policy_.enemy_supply_forbidden = rect_from_param(
             declare_parameter<std::vector<double>>("enemy_supply_forbidden",
-                                                   {9.50, 0.00, 12.00, 2.50}),
+                                                   {9.50, 0.00, 12.00, 2.00}),
             "enemy_supply_forbidden");
 
         const auto retries = declare_parameter("failure_max_retries", 2);
@@ -280,7 +280,7 @@ class DecisionNode : public rclcpp::Node {
                 pose({points[i], points[i + 1], points[i + 2]}));
         }
         config.retreat_point = pose(declare_parameter<std::vector<double>>(
-            "retreat_point", {0.8, 7.2, 0.0}));
+            "retreat_point", {1.25, 6.75, 0.0}));
         const auto opening = declare_parameter<std::vector<double>>(
             "opening_route", std::vector<double>{});
         if ((policy_.opening_enabled || !opening.empty()) &&
