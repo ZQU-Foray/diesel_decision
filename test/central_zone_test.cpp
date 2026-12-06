@@ -25,8 +25,10 @@ WorldSnapshot world(std::uint64_t now, bool controlled)
     w.ammo = 20;
     w.navigation_available = true;
     w.enemy_visible = w.enemy_confirmed = true;
-    w.central_zone = {true, now, static_cast<std::uint8_t>(controlled ? 5 : 3),
-                      0, controlled, !controlled, controlled};
+    w.central_zone = {
+        true,      now,        static_cast<std::uint8_t>(controlled ? 5 : 3),
+        0,         controlled, !controlled,
+        controlled};
     return w;
 }
 
@@ -34,9 +36,8 @@ SkillExecutorConfig executor_config()
 {
     SkillExecutorConfig config;
     config.patrol_points = {{"map", 8., 0., 0.}};
-    config.opening_route = {{"map", 1., 0., 0.},
-                            {"map", 2., 0., 0.},
-                            {"map", 3., 0., 0.}};
+    config.opening_route = {
+        {"map", 1., 0., 0.}, {"map", 2., 0., 0.}, {"map", 3., 0., 0.}};
     config.capture_timeout_ms = 50;
     return config;
 }
@@ -81,8 +82,9 @@ void policy_and_safety()
     forged.set(Skill::DefendCentral, true);
     w.central_zone.valid = false;
     check(enforce_safety(w, forged,
-                         {Skill::DefendCentral, DecisionReason::Selected},
-                         3040, config).skill == Skill::Hold,
+                         {Skill::DefendCentral, DecisionReason::Selected}, 3040,
+                         config)
+                  .skill == Skill::Hold,
           "safety gate must reject a forged defense mask");
 }
 
@@ -136,11 +138,12 @@ void interrupted_navigation(const std::string &xml)
               ExecutionPhase::Running,
           "defense navigation must start");
     check(executor.tick(recapture, world(10, false), 10).phase ==
-              ExecutionPhase::Canceling &&
+                  ExecutionPhase::Canceling &&
               nav.cancel_count() == 1 && nav.goals().size() == 1,
           "recapture must await cancellation of old defense goal");
     check(executor.tick(recapture, world(20, false), 20).phase ==
-              ExecutionPhase::Running && nav.goals().size() == 2,
+                  ExecutionPhase::Running &&
+              nav.goals().size() == 2,
           "recapture may start only after cancellation is confirmed");
 }
 void dodge_and_pullback(const std::string &xml)

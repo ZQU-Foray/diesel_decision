@@ -107,11 +107,10 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
             world.hp_ratio <= config.retreat_hp_ratio) {
             return safe_hold(DecisionReason::MaskedAction);
         }
-        const bool pursue_expired =
-            state.short_pursue_active &&
-            (now_ms < state.short_pursue_started_ms ||
-             now_ms - state.short_pursue_started_ms >=
-                 config.short_pursue_max_duration_ms);
+        const bool pursue_expired = state.short_pursue_active &&
+                                    (now_ms < state.short_pursue_started_ms ||
+                                     now_ms - state.short_pursue_started_ms >=
+                                         config.short_pursue_max_duration_ms);
         if (config.opening_enabled &&
             (world.hp_ratio <= config.short_pursue_min_hp_ratio ||
              world.ammo < config.short_pursue_min_ammo ||
@@ -137,10 +136,10 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
             approved.chassis_mode == ChassisMode::SpinVariable) {
             approved.chassis_mode = ChassisMode::AlignStraight;
         }
-        const bool power_fresh = channel_fresh(
-            world.hardware.power_heat_valid,
-            world.hardware.power_heat_timestamp_ms, now_ms,
-            config.max_fast_age_ms);
+        const bool power_fresh =
+            channel_fresh(world.hardware.power_heat_valid,
+                          world.hardware.power_heat_timestamp_ms, now_ms,
+                          config.max_fast_age_ms);
         if (power_fresh &&
             world.hardware.buffer_energy_j < config.buffer_energy_eco_j &&
             approved.chassis_mode != ChassisMode::AlignStraight) {
@@ -152,9 +151,8 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
         world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
         now_ms, config.max_fast_age_ms);
     if (world.ammo <= 0 || !world.hardware.shooter_power_on ||
-        (heat_fresh &&
-         world.hardware.shooter_heat + config.heat_soft_margin >=
-             world.hardware.shooter_heat_limit)) {
+        (heat_fresh && world.hardware.shooter_heat + config.heat_soft_margin >=
+                           world.hardware.shooter_heat_limit)) {
         approved.fire_policy = FirePolicy::HoldFire;
     }
 

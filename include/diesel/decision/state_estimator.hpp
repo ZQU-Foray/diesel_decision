@@ -14,8 +14,8 @@ TeamSide team_side_from_robot_id(std::uint8_t robot_id);
 double wrap_angle_rad(double yaw);
 
 /// 围绕 12m x 8m 场地中心做 180° 中心对称坐标变换（赛规 §3.2.1 第 21 页）。
-NavigationGoal mirror_pose_180(const NavigationGoal &pose, double field_length_m,
-                               double field_width_m);
+NavigationGoal mirror_pose_180(const NavigationGoal &pose,
+                               double field_length_m, double field_width_m);
 
 /// 围绕场地中心做 180° 中心对称矩形变换。
 RectZone mirror_rect_180(const RectZone &box, double field_length_m,

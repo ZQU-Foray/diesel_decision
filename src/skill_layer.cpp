@@ -8,9 +8,8 @@ namespace diesel::decision {
 bool short_pursue_target_safe(const WorldSnapshot &world, std::uint64_t now_ms,
                               const DecisionConfig &config)
 {
-    if (!world.target_goal ||
-        !channel_fresh(true, world.target_timestamp_ms, now_ms,
-                       config.max_pose_age_ms)) {
+    if (!world.target_goal || !channel_fresh(true, world.target_timestamp_ms,
+                                             now_ms, config.max_pose_age_ms)) {
         return false;
     }
     const auto &goal = *world.target_goal;
@@ -18,9 +17,9 @@ bool short_pursue_target_safe(const WorldSnapshot &world, std::uint64_t now_ms,
         !std::isfinite(goal.yaw)) {
         return false;
     }
-    const NavigationGoal canonical = to_canonical_pose(
-        goal, world.hardware.team_side, config.field_length_m,
-        config.field_width_m);
+    const NavigationGoal canonical =
+        to_canonical_pose(goal, world.hardware.team_side, config.field_length_m,
+                          config.field_width_m);
     // 赛规 R45（59 页）：严禁追击进入对方补给禁区。
     if (config.enemy_supply_forbidden.contains(canonical.x, canonical.y)) {
         return false;
@@ -129,10 +128,9 @@ ActionMask compute_action_mask(const WorldSnapshot &world,
                                                      config.max_event_age_ms);
         mask.set(Skill::OpeningCapture,
                  !state.opening_complete && world.navigation_available);
-        mask.set(Skill::DefendCentral, state.opening_complete &&
-                                           world.navigation_available &&
-                                           zone_usable &&
-                                           world.central_zone.controlled_by_ally);
+        mask.set(Skill::DefendCentral,
+                 state.opening_complete && world.navigation_available &&
+                     zone_usable && world.central_zone.controlled_by_ally);
         mask.set(Skill::RecaptureCentral,
                  state.opening_complete && world.navigation_available &&
                      zone_usable && !world.central_zone.controlled_by_ally);

@@ -9,7 +9,8 @@
 namespace diesel::decision {
 
 struct FailureRecoveryConfig {
-    // 滑动时间窗内允许额外重试的次数（默认 2 次，即窗口内 3 轮失败后进入窗口退避）。
+    // 滑动时间窗内允许额外重试的次数（默认 2 次，即窗口内 3
+    // 轮失败后进入窗口退避）。
     std::uint32_t max_retries = 2;
     // 基础冷却毫秒数，连续失败时指数退避（2s -> 4s -> 8s）。
     std::uint64_t cooldown_ms = 2000;
@@ -23,7 +24,8 @@ struct FailureRecoveryConfig {
     std::uint32_t tunnel_bypass_after_failures = 2;
 };
 
-/// 自愈型失败恢复器：每台机器人独立持有，按 filter -> executor.tick -> observe 调用。
+/// 自愈型失败恢复器：每台机器人独立持有，按 filter -> executor.tick -> observe
+/// 调用。
 /// 1. 保留执行器 Hold 确认与取消屏障；
 /// 2. 改用滑动时间窗 + 指数退避，任务成功、复活或新局自动清零，杜绝永久变砖；
 /// 3. 开局穿隧道连续受阻时给出绕外路降级建议；

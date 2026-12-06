@@ -7,7 +7,8 @@
 namespace diesel::decision {
 namespace {
 
-// 残局判定：当距离终场 <= endgame_time_s 且控制度差在可争夺范围内，优先死守/抢中央区。
+// 残局判定：当距离终场 <= endgame_time_s
+// 且控制度差在可争夺范围内，优先死守/抢中央区。
 constexpr int kCloseControlDegreeMargin = 60;
 // 2027 协议附录二（79 页）：1 号为重装机器人（42mm 单发 200 伤）。
 constexpr std::uint8_t kHeavyRobotNumber = 1;
@@ -19,9 +20,9 @@ bool is_endgame_central_critical(const WorldSnapshot &world,
     if (!config.opening_enabled) {
         return false;
     }
-    const bool time_fresh = channel_fresh(
-        world.metrics.match_time_valid, world.metrics.match_time_timestamp_ms,
-        now_ms, config.max_event_age_ms);
+    const bool time_fresh = channel_fresh(world.metrics.match_time_valid,
+                                          world.metrics.match_time_timestamp_ms,
+                                          now_ms, config.max_event_age_ms);
     if (!time_fresh ||
         world.metrics.stage_remain_time_s > config.endgame_time_s) {
         return false;
@@ -51,7 +52,8 @@ ChassisMode select_chassis_mode(Skill skill, const WorldSnapshot &world,
         (skill == Skill::OpeningCapture && !state.tunnel_bypass_active)) {
         return ChassisMode::AlignStraight;
     }
-    // 缓冲能量上限 60 J，低于阈值优先切节能防断电 5 s（赛规 §3.3.1.4 第 32 页）。
+    // 缓冲能量上限 60 J，低于阈值优先切节能防断电 5 s（赛规 §3.3.1.4 第 32
+    // 页）。
     const bool power_fresh = channel_fresh(
         world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
         now_ms, config.max_fast_age_ms);
@@ -111,13 +113,13 @@ FirePolicy select_fire_policy(Skill skill, const WorldSnapshot &world,
         !world.hardware.shooter_power_on) {
         return FirePolicy::HoldFire;
     }
-    // 热量上限 260，超 260 锁枪到归零，超 360 整局永锁（赛规 §3.3.1.3 第 30 页）。
+    // 热量上限 260，超 260 锁枪到归零，超 360 整局永锁（赛规 §3.3.1.3 第 30
+    // 页）。
     const bool heat_fresh = channel_fresh(
         world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
         now_ms, config.max_fast_age_ms);
-    if (heat_fresh &&
-        world.hardware.shooter_heat + config.heat_soft_margin >=
-            world.hardware.shooter_heat_limit) {
+    if (heat_fresh && world.hardware.shooter_heat + config.heat_soft_margin >=
+                          world.hardware.shooter_heat_limit) {
         return FirePolicy::HoldFire;
     }
     if (world.derived.has_tunnel_cooling_buff ||
@@ -148,10 +150,14 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
                 const ActionMask &mask, std::uint64_t now_ms,
                 const DecisionConfig &config)
 {
-    const std::array<Skill, 8> skills = {
-        Skill::Hold,           Skill::RecoverWeakness, Skill::Retreat,
-        Skill::OpeningCapture, Skill::RecaptureCentral, Skill::DefendCentral,
-        Skill::Patrol,         Skill::Pursue};
+    const std::array<Skill, 8> skills = {Skill::Hold,
+                                         Skill::RecoverWeakness,
+                                         Skill::Retreat,
+                                         Skill::OpeningCapture,
+                                         Skill::RecaptureCentral,
+                                         Skill::DefendCentral,
+                                         Skill::Patrol,
+                                         Skill::Pursue};
 
     const bool endgame = is_endgame_central_critical(world, now_ms, config);
     const bool high_threat =
@@ -193,9 +199,8 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
                 } else if (state.retreat_active) {
                     // 撤退滞回锁存期间严格优先于常规进攻评分。
                     const double floor_score =
-                        static_cast<double>(config.pursue_score > 0
-                                                ? config.pursue_score
-                                                : 0) +
+                        static_cast<double>(
+                            config.pursue_score > 0 ? config.pursue_score : 0) +
                         200.0;
                     score = floor_score + (1.0 - world.hp_ratio) * 50.0;
                 } else if (config.opening_enabled) {

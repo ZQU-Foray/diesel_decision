@@ -32,8 +32,7 @@ WorldSnapshot normal_world(std::uint64_t now_ms = 1000)
 }
 
 void expect_decision(const WorldSnapshot &world, Skill skill,
-                     DecisionReason reason,
-                     const DecisionConfig &config = {},
+                     DecisionReason reason, const DecisionConfig &config = {},
                      std::uint64_t now_ms = 1000)
 {
     const Decision result = run_decision(world, now_ms, config);
@@ -153,7 +152,8 @@ void test_lifecycle_and_weakness_recovery()
     world.robot_life_state = RobotLifeState::Dead;
     expect_decision(world, Skill::Hold, DecisionReason::RobotDead);
 
-    // 2027 赛规 §3.3.2.2：虚弱状态仅允许 RecoverWeakness（导航可用）且强制禁射。
+    // 2027 赛规 §3.3.2.2：虚弱状态仅允许
+    // RecoverWeakness（导航可用）且强制禁射。
     world.robot_life_state = RobotLifeState::Weak;
     const auto weak_mask = compute_action_mask(world, 1000);
     require(weak_mask.allows(Skill::Hold) &&
@@ -179,9 +179,9 @@ void test_lifecycle_and_weakness_recovery()
     ActionMask forged_mask;
     forged_mask.set(Skill::Hold, true);
     forged_mask.set(Skill::Patrol, true);
-    const auto forged = enforce_safety(
-        world, forged_mask, {Skill::Patrol, DecisionReason::DefaultPatrol},
-        1000);
+    const auto forged =
+        enforce_safety(world, forged_mask,
+                       {Skill::Patrol, DecisionReason::DefaultPatrol}, 1000);
     require(forged.skill == Skill::Hold &&
                 forged.reason == DecisionReason::RobotWeak,
             "safety gate must reject combat skills while robot is weak");
@@ -282,34 +282,33 @@ void test_reason_follows_winner_and_names()
     expect_decision(world, Skill::Hold, DecisionReason::NoPositiveScore,
                     config);
 
-    const DecisionReason reasons[] = {
-        DecisionReason::Selected,
-        DecisionReason::InvalidWorld,
-        DecisionReason::StaleWorld,
-        DecisionReason::EmergencyStop,
-        DecisionReason::MaskedAction,
-        DecisionReason::DefaultPatrol,
-        DecisionReason::ConfirmedEnemy,
-        DecisionReason::LowHp,
-        DecisionReason::NoPositiveScore,
-        DecisionReason::RecoveringHp,
-        DecisionReason::NavigationUnavailable,
-        DecisionReason::InvalidConfig,
-        DecisionReason::RecoveryCooldown,
-        DecisionReason::RecoveryExhausted,
-        DecisionReason::LifecycleUnknown,
-        DecisionReason::MatchNotRunning,
-        DecisionReason::RobotDead,
-        DecisionReason::RobotWeak,
-        DecisionReason::OpeningCapturePending,
-        DecisionReason::CentralZoneUnobserved,
-        DecisionReason::CentralZoneDefending,
-        DecisionReason::CentralZoneRecapture,
-        DecisionReason::RecoverWeakness,
-        DecisionReason::EndgameHoldCentral,
-        DecisionReason::HighThreatRetreat,
-        DecisionReason::ShortPursueActive,
-        DecisionReason::TunnelBypassed};
+    const DecisionReason reasons[] = {DecisionReason::Selected,
+                                      DecisionReason::InvalidWorld,
+                                      DecisionReason::StaleWorld,
+                                      DecisionReason::EmergencyStop,
+                                      DecisionReason::MaskedAction,
+                                      DecisionReason::DefaultPatrol,
+                                      DecisionReason::ConfirmedEnemy,
+                                      DecisionReason::LowHp,
+                                      DecisionReason::NoPositiveScore,
+                                      DecisionReason::RecoveringHp,
+                                      DecisionReason::NavigationUnavailable,
+                                      DecisionReason::InvalidConfig,
+                                      DecisionReason::RecoveryCooldown,
+                                      DecisionReason::RecoveryExhausted,
+                                      DecisionReason::LifecycleUnknown,
+                                      DecisionReason::MatchNotRunning,
+                                      DecisionReason::RobotDead,
+                                      DecisionReason::RobotWeak,
+                                      DecisionReason::OpeningCapturePending,
+                                      DecisionReason::CentralZoneUnobserved,
+                                      DecisionReason::CentralZoneDefending,
+                                      DecisionReason::CentralZoneRecapture,
+                                      DecisionReason::RecoverWeakness,
+                                      DecisionReason::EndgameHoldCentral,
+                                      DecisionReason::HighThreatRetreat,
+                                      DecisionReason::ShortPursueActive,
+                                      DecisionReason::TunnelBypassed};
     for (const auto reason : reasons) {
         require(std::strcmp(decision_reason_name(reason), "Unknown") != 0,
                 "all declared reasons must have diagnostic text");

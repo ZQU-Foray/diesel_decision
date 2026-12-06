@@ -188,8 +188,8 @@ class DecisionNode : public rclcpp::Node {
         policy_.field_width_m = declare_parameter("field_width_m", 8.0);
         policy_.central_zone_radius_m =
             declare_parameter("central_zone_radius_m", 1.2);
-        policy_.endgame_time_s = static_cast<std::uint16_t>(
-            declare_parameter("endgame_time_s", 15));
+        policy_.endgame_time_s =
+            static_cast<std::uint16_t>(declare_parameter("endgame_time_s", 15));
         policy_.short_pursue_max_radius_m =
             declare_parameter("short_pursue_max_radius_m", 2.5);
         policy_.short_pursue_min_hp_ratio =
@@ -202,16 +202,16 @@ class DecisionNode : public rclcpp::Node {
             declare_parameter("buffer_energy_eco_j", 25));
         policy_.heat_soft_margin = static_cast<std::uint16_t>(
             declare_parameter("heat_soft_margin", 40));
-        policy_.conserve_ammo_threshold = static_cast<int>(
-            declare_parameter("conserve_ammo_threshold", 200));
+        policy_.conserve_ammo_threshold =
+            static_cast<int>(declare_parameter("conserve_ammo_threshold", 200));
 
         policy_.ally_tunnel_corridor = rect_from_param(
-            declare_parameter<std::vector<double>>(
-                "ally_tunnel_corridor", {3.00, 7.05, 4.00, 7.87}),
+            declare_parameter<std::vector<double>>("ally_tunnel_corridor",
+                                                   {3.00, 7.05, 4.00, 7.87}),
             "ally_tunnel_corridor");
         policy_.enemy_supply_forbidden = rect_from_param(
-            declare_parameter<std::vector<double>>(
-                "enemy_supply_forbidden", {9.50, 0.00, 12.00, 2.50}),
+            declare_parameter<std::vector<double>>("enemy_supply_forbidden",
+                                                   {9.50, 0.00, 12.00, 2.50}),
             "enemy_supply_forbidden");
 
         const auto retries = declare_parameter("failure_max_retries", 2);
@@ -343,12 +343,11 @@ class DecisionNode : public rclcpp::Node {
                         input->data.size() !=
                             static_cast<std::size_t>(info.width) *
                                 info.height ||
-                        !map.init(static_cast<int>(info.width),
-                                  static_cast<int>(info.height),
-                                  info.resolution,
-                                  {info.origin.position.x,
-                                   info.origin.position.y},
-                                  &error)) {
+                        !map.init(
+                            static_cast<int>(info.width),
+                            static_cast<int>(info.height), info.resolution,
+                            {info.origin.position.x, info.origin.position.y},
+                            &error)) {
                         RCLCPP_ERROR(get_logger(), "invalid navigation map");
                         diesel_navigation_.invalidate_map();
                         return;
@@ -360,16 +359,16 @@ class DecisionNode : public rclcpp::Node {
                                                 info.width +
                                             x];
                             map.set_cost(x, y,
-                                         value < 0
-                                             ? diesel::nav::kCostUnknown
-                                             : value >= 65
-                                                   ? diesel::nav::kCostLethal
-                                                   : diesel::nav::kCostFree);
+                                         value < 0 ? diesel::nav::kCostUnknown
+                                         : value >= 65
+                                             ? diesel::nav::kCostLethal
+                                             : diesel::nav::kCostFree);
                         }
                     }
                     if (!diesel_navigation_.set_map(map)) {
-                        RCLCPP_WARN(get_logger(),
-                                    "navigation map update skipped or rejected");
+                        RCLCPP_WARN(
+                            get_logger(),
+                            "navigation map update skipped or rejected");
                     }
                 });
             odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
@@ -394,9 +393,9 @@ class DecisionNode : public rclcpp::Node {
                     }
                     const auto &p = input->pose.pose.position;
                     const auto &q = input->pose.pose.orientation;
-                    const double yaw = std::atan2(
-                        2.0 * (q.w * q.z + q.x * q.y),
-                        1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+                    const double yaw =
+                        std::atan2(2.0 * (q.w * q.z + q.x * q.y),
+                                   1.0 - 2.0 * (q.y * q.y + q.z * q.z));
                     const auto now_local = steady_ms();
                     diesel_navigation_.set_pose({p.x, p.y, yaw}, now_local);
                     odom_pose_ = NavigationGoal{"map", p.x, p.y, yaw};
@@ -456,8 +455,7 @@ class DecisionNode : public rclcpp::Node {
         world.valid = received_ && latest_.valid && age >= 0.0 &&
                       age <= static_cast<double>(policy_.max_snapshot_age_ms);
         world.match_phase = match_phase_from_wire(latest_.match_phase);
-        world.robot_life_state =
-            robot_life_from_wire(latest_.robot_life_state);
+        world.robot_life_state = robot_life_from_wire(latest_.robot_life_state);
         world.hp_ratio = latest_.hp_ratio;
         world.ammo = latest_.ammo;
         world.navigation_available = latest_.navigation_available;
@@ -572,7 +570,8 @@ class DecisionNode : public rclcpp::Node {
             zone.controlled_by_ally = latest_.central_zone_controlled_by_ally;
         }
 
-        // 本机定位位姿：优先消费 PrototypeWorld 显式位姿，否则回落 diesel odom。
+        // 本机定位位姿：优先消费 PrototypeWorld 显式位姿，否则回落 diesel
+        // odom。
         const double pose_age = age_ms(latest_.pose_stamp);
         if (latest_.pose_valid && pose_age >= 0.0 &&
             pose_age <= static_cast<double>(policy_.max_pose_age_ms) &&

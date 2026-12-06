@@ -89,12 +89,15 @@ std::size_t select_opening_resume_index(const ExecutionContext &c,
     if (!pose_fresh) {
         return 0;
     }
-    const NavigationGoal canonical_pose = to_canonical_pose(
-        *c.world.robot_pose, c.world.hardware.team_side,
-        c.policy.field_length_m, c.policy.field_width_m);
-    const double d_entry = distance_xy(canonical_pose, c.config.opening_route[0]);
-    const double d_exit = distance_xy(canonical_pose, c.config.opening_route[1]);
-    const double d_zone = distance_xy(canonical_pose, c.config.opening_route[2]);
+    const NavigationGoal canonical_pose =
+        to_canonical_pose(*c.world.robot_pose, c.world.hardware.team_side,
+                          c.policy.field_length_m, c.policy.field_width_m);
+    const double d_entry =
+        distance_xy(canonical_pose, c.config.opening_route[0]);
+    const double d_exit =
+        distance_xy(canonical_pose, c.config.opening_route[1]);
+    const double d_zone =
+        distance_xy(canonical_pose, c.config.opening_route[2]);
 
     // 已接近中央区或明显越过隧道出口：直接续跑到占领点，避免掉头回入口。
     if (d_zone <= d_exit || d_exit <= kOpeningResumeProximityM) {
@@ -136,7 +139,10 @@ class OpeningStepDone : public BT::ConditionNode {
         : BT::ConditionNode(name, config), context_(context)
     {
     }
-    static BT::PortsList providedPorts() { return {BT::InputPort<int>("step")}; }
+    static BT::PortsList providedPorts()
+    {
+        return {BT::InputPort<int>("step")};
+    }
     BT::NodeStatus tick() override
     {
         const auto step = getInput<int>("step");
@@ -188,8 +194,8 @@ class SelectPatrolGoal : public SelectGoalBase {
         if (context_.config.patrol_points.empty()) {
             return BT::NodeStatus::FAILURE;
         }
-        return publish_goal(
-            context_.to_map_goal(context_.config.patrol_points.at(context_.index)));
+        return publish_goal(context_.to_map_goal(
+            context_.config.patrol_points.at(context_.index)));
     }
 };
 
@@ -201,7 +207,8 @@ class SelectSupplyGoal : public SelectGoalBase {
         if (!context_.config.retreat_point) {
             return BT::NodeStatus::FAILURE;
         }
-        return publish_goal(context_.to_map_goal(*context_.config.retreat_point));
+        return publish_goal(
+            context_.to_map_goal(*context_.config.retreat_point));
     }
 };
 
@@ -236,7 +243,8 @@ class SelectCentralGoal : public SelectGoalBase {
         if (context_.config.opening_route.size() != 3) {
             return BT::NodeStatus::FAILURE;
         }
-        return publish_goal(context_.to_map_goal(context_.config.opening_route.back()));
+        return publish_goal(
+            context_.to_map_goal(context_.config.opening_route.back()));
     }
 };
 
@@ -249,13 +257,14 @@ class SelectCentralDefendGoal : public SelectGoalBase {
             const std::size_t idx =
                 context_.defend_index %
                 context_.config.central_defend_points.size();
-            return publish_goal(
-                context_.to_map_goal(context_.config.central_defend_points[idx]));
+            return publish_goal(context_.to_map_goal(
+                context_.config.central_defend_points[idx]));
         }
         if (context_.config.opening_route.size() != 3) {
             return BT::NodeStatus::FAILURE;
         }
-        return publish_goal(context_.to_map_goal(context_.config.opening_route.back()));
+        return publish_goal(
+            context_.to_map_goal(context_.config.opening_route.back()));
     }
 };
 
@@ -279,7 +288,10 @@ class AdvanceOpeningGoal : public BT::SyncActionNode {
         : BT::SyncActionNode(name, config), context_(context)
     {
     }
-    static BT::PortsList providedPorts() { return {BT::InputPort<int>("step")}; }
+    static BT::PortsList providedPorts()
+    {
+        return {BT::InputPort<int>("step")};
+    }
     BT::NodeStatus tick() override
     {
         const auto step = getInput<int>("step");
@@ -379,10 +391,10 @@ class WaitForCapture : public BT::StatefulActionNode {
     }
     BT::NodeStatus onRunning() override
     {
-        const bool rfid_fresh = channel_fresh(
-            context_.world.hardware.rfid_valid,
-            context_.world.hardware.rfid_timestamp_ms, context_.now_ms,
-            context_.policy.max_medium_age_ms);
+        const bool rfid_fresh =
+            channel_fresh(context_.world.hardware.rfid_valid,
+                          context_.world.hardware.rfid_timestamp_ms,
+                          context_.now_ms, context_.policy.max_medium_age_ms);
         const bool capture_confirmed =
             context_.world.main_zone_captured ||
             (rfid_fresh && context_.world.hardware.rfid_central_zone);
@@ -430,17 +442,19 @@ class WaitForCentralControl : public BT::StatefulActionNode {
             if (!remain_) {
                 return BT::NodeStatus::SUCCESS;
             }
-            // 离区自动拉回：被敌方撞出中央区范围时返回 SUCCESS，下一周期立刻回点。
-            const bool pose_fresh = channel_fresh(
-                context_.world.pose_valid && context_.world.robot_pose.has_value(),
-                context_.world.pose_timestamp_ms, context_.now_ms,
-                context_.policy.max_pose_age_ms);
+            // 离区自动拉回：被敌方撞出中央区范围时返回
+            // SUCCESS，下一周期立刻回点。
+            const bool pose_fresh =
+                channel_fresh(context_.world.pose_valid &&
+                                  context_.world.robot_pose.has_value(),
+                              context_.world.pose_timestamp_ms, context_.now_ms,
+                              context_.policy.max_pose_age_ms);
             if (pose_fresh) {
-                const NavigationGoal canonical = to_canonical_pose(
-                    *context_.world.robot_pose,
-                    context_.world.hardware.team_side,
-                    context_.policy.field_length_m,
-                    context_.policy.field_width_m);
+                const NavigationGoal canonical =
+                    to_canonical_pose(*context_.world.robot_pose,
+                                      context_.world.hardware.team_side,
+                                      context_.policy.field_length_m,
+                                      context_.policy.field_width_m);
                 if (distance_xy(canonical,
                                 context_.policy.central_zone_center) >
                     context_.policy.central_zone_radius_m) {

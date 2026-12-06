@@ -28,9 +28,9 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
     // 先检查基础异常与生命周期：坏数据或急停绝不污染跨周期锁存状态。
     const ActionMask raw_mask =
         compute_action_mask(world, state, now_ms, config);
-    const Decision probe = enforce_safety(
-        world, state, raw_mask, {Skill::Hold, DecisionReason::Selected}, now_ms,
-        config);
+    const Decision probe =
+        enforce_safety(world, state, raw_mask,
+                       {Skill::Hold, DecisionReason::Selected}, now_ms, config);
 
     if (probe.reason == DecisionReason::EmergencyStop ||
         probe.reason == DecisionReason::InvalidWorld ||

@@ -40,8 +40,9 @@ bool DieselNavigationBackend::set_map(const diesel::nav::CostmapView &map)
     map_ = std::move(copy);
     has_map_ = true;
     engine_.reset();
-    status_ = previous == NavigationStatus::Canceled ? NavigationStatus::Canceled
-                                                     : NavigationStatus::Idle;
+    status_ = previous == NavigationStatus::Canceled
+                  ? NavigationStatus::Canceled
+                  : NavigationStatus::Idle;
     command_ = {};
     return true;
 }
@@ -103,8 +104,8 @@ void DieselNavigationBackend::poll(std::uint64_t now_ms)
         }
         return;
     }
-    error_ = engine_.step(map_, pose_, (now_ms - last_poll_ms_) / 1000.0,
-                          &command_);
+    error_ =
+        engine_.step(map_, pose_, (now_ms - last_poll_ms_) / 1000.0, &command_);
     last_poll_ms_ = now_ms;
     if (engine_.status() == diesel::nav::NavStatus::kReached) {
         status_ = NavigationStatus::Succeeded;

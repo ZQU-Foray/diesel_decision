@@ -131,7 +131,8 @@ void FailureRecovery::observe(const ExecutionReport &report,
 
     auto &state = states_[index];
     prune_expired(state, now_ms);
-    if (!config_.hard_exhaust || state.failure_stamps.size() <= config_.max_retries) {
+    if (!config_.hard_exhaust ||
+        state.failure_stamps.size() <= config_.max_retries) {
         state.failure_stamps.push_back(now_ms);
     }
     ++state.consecutive_failures;
@@ -150,9 +151,9 @@ void FailureRecovery::observe(const ExecutionReport &report,
 std::uint32_t FailureRecovery::failures(Skill skill) const
 {
     const auto index = static_cast<std::size_t>(skill);
-    return index < states_.size()
-               ? static_cast<std::uint32_t>(states_[index].failure_stamps.size())
-               : 0;
+    return index < states_.size() ? static_cast<std::uint32_t>(
+                                        states_[index].failure_stamps.size())
+                                  : 0;
 }
 
 void FailureRecovery::notify_reset(bool new_match)

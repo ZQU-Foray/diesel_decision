@@ -56,11 +56,12 @@ double wrap_angle_rad(double yaw)
     return yaw;
 }
 
-NavigationGoal mirror_pose_180(const NavigationGoal &pose, double field_length_m,
-                               double field_width_m)
+NavigationGoal mirror_pose_180(const NavigationGoal &pose,
+                               double field_length_m, double field_width_m)
 {
     return NavigationGoal{pose.frame_id, field_length_m - pose.x,
-                          field_width_m - pose.y, wrap_angle_rad(pose.yaw + kPi)};
+                          field_width_m - pose.y,
+                          wrap_angle_rad(pose.yaw + kPi)};
 }
 
 RectZone mirror_rect_180(const RectZone &box, double field_length_m,
@@ -139,8 +140,9 @@ void StateEstimator::update_lifecycle(WorldSnapshot &world,
                                       const DecisionConfig &config)
 {
     const auto &hw = world.hardware;
-    const bool status_fresh = channel_fresh(
-        hw.status_valid, hw.status_timestamp_ms, now_ms, config.max_fast_age_ms);
+    const bool status_fresh =
+        channel_fresh(hw.status_valid, hw.status_timestamp_ms, now_ms,
+                      config.max_fast_age_ms);
     const bool rfid_fresh = channel_fresh(hw.rfid_valid, hw.rfid_timestamp_ms,
                                           now_ms, config.max_medium_age_ms);
 
@@ -173,7 +175,8 @@ void StateEstimator::update_lifecycle(WorldSnapshot &world,
             weakness_started_ms_ = now_ms;
             world.robot_life_state = RobotLifeState::Weak;
         } else if (weakness_latched_) {
-            // 检测到己方补给区交互卡（0x0209 bit 0）且发射机构解锁（或零弹）解除虚弱。
+            // 检测到己方补给区交互卡（0x0209 bit
+            // 0）且发射机构解锁（或零弹）解除虚弱。
             const bool unlocked = hw.shooter_power_on || world.ammo == 0;
             if (rfid_fresh && hw.rfid_ally_supply && unlocked) {
                 weakness_latched_ = false;
@@ -233,7 +236,8 @@ void StateEstimator::update_central_progress(WorldSnapshot &world,
     if (has_zone_time_ && now_ms > last_zone_ms_) {
         const double dt_s =
             static_cast<double>(now_ms - last_zone_ms_) / 1000.0;
-        // 赛规 §3.3.4.1（36 页）：单方激活每秒 ±1；双方同激活暂停；均未激活非中立每秒 -1。
+        // 赛规 §3.3.4.1（36 页）：单方激活每秒
+        // ±1；双方同激活暂停；均未激活非中立每秒 -1。
         if (zone.activation == ZoneActivation::Ally) {
             if (enemy_progress_est_ > 0.0) {
                 enemy_progress_est_ = std::max(0.0, enemy_progress_est_ - dt_s);
@@ -304,13 +308,13 @@ void StateEstimator::update_hurt_pressure(WorldSnapshot &world,
     }
 
     // 清理超出 3 s 记忆窗口或时钟倒退的旧受击记录。
-    hurt_window_.erase(
-        std::remove_if(hurt_window_.begin(), hurt_window_.end(),
-                       [now_ms](const HurtRecord &rec) {
-                           return now_ms < rec.timestamp_ms ||
-                                  now_ms - rec.timestamp_ms > kHeavyHitWindowMs;
-                       }),
-        hurt_window_.end());
+    hurt_window_.erase(std::remove_if(hurt_window_.begin(), hurt_window_.end(),
+                                      [now_ms](const HurtRecord &rec) {
+                                          return now_ms < rec.timestamp_ms ||
+                                                 now_ms - rec.timestamp_ms >
+                                                     kHeavyHitWindowMs;
+                                      }),
+                       hurt_window_.end());
 
     std::uint32_t damage_2s = 0;
     bool under_fire = false;
@@ -326,8 +330,8 @@ void StateEstimator::update_hurt_pressure(WorldSnapshot &world,
         }
     }
 
-    world.derived.recent_dps =
-        static_cast<double>(damage_2s) / (static_cast<double>(kDpsWindowMs) / 1000.0);
+    world.derived.recent_dps = static_cast<double>(damage_2s) /
+                               (static_cast<double>(kDpsWindowMs) / 1000.0);
     world.derived.under_fire = under_fire;
     world.derived.heavy_hit_recent = heavy_hit;
     world.derived.last_hurt_armor_id = last_hurt_armor_id_;
@@ -337,16 +341,16 @@ void StateEstimator::update_geometry_and_buffs(WorldSnapshot &world,
                                                std::uint64_t now_ms,
                                                const DecisionConfig &config)
 {
-    const bool pose_fresh = channel_fresh(
-        world.pose_valid && world.robot_pose.has_value(),
-        world.pose_timestamp_ms, now_ms, config.max_pose_age_ms);
+    const bool pose_fresh =
+        channel_fresh(world.pose_valid && world.robot_pose.has_value(),
+                      world.pose_timestamp_ms, now_ms, config.max_pose_age_ms);
     if (pose_fresh) {
-        const NavigationGoal canonical = to_canonical_pose(
-            *world.robot_pose, world.hardware.team_side, config.field_length_m,
-            config.field_width_m);
-        const RectZone enemy_tunnel = mirror_rect_180(
-            config.ally_tunnel_corridor, config.field_length_m,
-            config.field_width_m);
+        const NavigationGoal canonical =
+            to_canonical_pose(*world.robot_pose, world.hardware.team_side,
+                              config.field_length_m, config.field_width_m);
+        const RectZone enemy_tunnel =
+            mirror_rect_180(config.ally_tunnel_corridor, config.field_length_m,
+                            config.field_width_m);
         world.derived.in_tunnel_corridor =
             config.ally_tunnel_corridor.contains(canonical.x, canonical.y) ||
             enemy_tunnel.contains(canonical.x, canonical.y);

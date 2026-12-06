@@ -50,7 +50,8 @@ constexpr const char *skill_name(Skill skill)
     return "Invalid";
 }
 
-/// 4 通道正交意图之一：底盘高层运动模式（交由 MCU 结合 100W/60J 功率闭环执行）。
+/// 4 通道正交意图之一：底盘高层运动模式（交由 MCU 结合 100W/60J
+/// 功率闭环执行）。
 enum class ChassisMode : std::uint8_t {
     Stop = 0,          // 停止：未开赛、阵亡、急停或无导航输出。
     AlignStraight = 1, // 摆正车身禁陀螺：穿 820mm 隧道强制（外接圆 839mm）。
@@ -129,11 +130,7 @@ constexpr const char *fire_policy_name(FirePolicy policy)
 }
 
 /// 2027 通信协议附录二（79 页）：7 为红方哨兵，107 为蓝方哨兵。
-enum class TeamSide : std::uint8_t {
-    Unknown = 0,
-    Red = 1,
-    Blue = 2
-};
+enum class TeamSide : std::uint8_t { Unknown = 0, Red = 1, Blue = 2 };
 
 /// 轴对齐矩形区域（场地坐标系，单位米）。
 struct RectZone {
@@ -145,32 +142,22 @@ struct RectZone {
     bool valid() const
     {
         return std::isfinite(min_x) && std::isfinite(min_y) &&
-               std::isfinite(max_x) && std::isfinite(max_y) &&
-               min_x <= max_x && min_y <= max_y;
+               std::isfinite(max_x) && std::isfinite(max_y) && min_x <= max_x &&
+               min_y <= max_y;
     }
 
     bool contains(double x, double y) const
     {
-        return valid() && std::isfinite(x) && std::isfinite(y) &&
-               x >= min_x && x <= max_x && y >= min_y && y <= max_y;
+        return valid() && std::isfinite(x) && std::isfinite(y) && x >= min_x &&
+               x <= max_x && y >= min_y && y <= max_y;
     }
 };
 
 // 内部原型比赛阶段；正式值由裁判系统 0x0001 映射，未知值必须安全降级。
-enum class MatchPhase {
-    Unknown,
-    Preparation,
-    Running,
-    Ended
-};
+enum class MatchPhase { Unknown, Preparation, Running, Ended };
 
 // 存活、阵亡与虚弱状态（赛规 V1.0.0 §3.3.2.2 第 35 页）；禁止仅凭单帧血量猜测。
-enum class RobotLifeState {
-    Unknown,
-    Alive,
-    Dead,
-    Weak
-};
+enum class RobotLifeState { Unknown, Alive, Dead, Weak };
 
 /// 2027 通信协议 0x0101 event_data_2（11 页）：控制区 2-bit 激活状态。
 enum class ZoneActivation : std::uint8_t {
@@ -181,11 +168,7 @@ enum class ZoneActivation : std::uint8_t {
 };
 
 /// 2027 通信协议 0x0101 event_data_2（11 页）：控制区 2-bit 控制状态。
-enum class ZoneControl : std::uint8_t {
-    Neutral = 0,
-    Ally = 1,
-    Enemy = 2
-};
+enum class ZoneControl : std::uint8_t { Neutral = 0, Ally = 1, Enemy = 2 };
 
 struct CentralZoneObservation {
     bool valid = false;
@@ -204,14 +187,12 @@ struct CentralZoneObservation {
 
 /// 中央区观测必须独立新鲜；0x0101 原生频率为 1 Hz（协议表 1-5 第 5 页）。
 inline bool central_zone_usable(const CentralZoneObservation &zone,
-                                std::uint64_t now_ms,
-                                std::uint64_t max_age_ms)
+                                std::uint64_t now_ms, std::uint64_t max_age_ms)
 {
-    const bool valid_activation =
-        zone.activation == ZoneActivation::None ||
-        zone.activation == ZoneActivation::Ally ||
-        zone.activation == ZoneActivation::Enemy ||
-        zone.activation == ZoneActivation::Both;
+    const bool valid_activation = zone.activation == ZoneActivation::None ||
+                                  zone.activation == ZoneActivation::Ally ||
+                                  zone.activation == ZoneActivation::Enemy ||
+                                  zone.activation == ZoneActivation::Both;
     const bool valid_control = zone.control == ZoneControl::Neutral ||
                                zone.control == ZoneControl::Ally ||
                                zone.control == ZoneControl::Enemy;
@@ -279,10 +260,11 @@ struct RobotHardwareObservation {
 struct HurtEvent {
     bool valid = false;
     std::uint64_t timestamp_ms = 0;
-    std::uint8_t armor_id = 0;         // 0–3 装甲模块 ID。
-    std::uint8_t deduction_reason = 0; // 0=弹丸，1=装甲离线，2=超电离线，5=撞击。
-    std::uint16_t hit_sequence = 0;    // 每发递增 1，用于去重。
-    std::uint16_t damage_hp = 0;       // 结合血量变化估算的本次扣血量。
+    std::uint8_t armor_id = 0; // 0–3 装甲模块 ID。
+    std::uint8_t deduction_reason =
+        0;                          // 0=弹丸，1=装甲离线，2=超电离线，5=撞击。
+    std::uint16_t hit_sequence = 0; // 每发递增 1，用于去重。
+    std::uint16_t damage_hp = 0;    // 结合血量变化估算的本次扣血量。
 };
 
 /// 由 StateEstimator 推导出的战场态势辅助量，供无状态/有状态策略共用。
@@ -293,7 +275,7 @@ struct DerivedTacticalInfo {
     std::uint8_t last_hurt_armor_id = 0;
     // 复活无敌总计 30 s（赛规 §3.3.2.2 第 35 页），记录剩余时长。
     std::uint64_t weakness_invincible_remain_ms = 0;
-    bool in_tunnel_corridor = false; // 处于隧道狭窄走廊内，必须禁小陀螺。
+    bool in_tunnel_corridor = false;      // 处于隧道狭窄走廊内，必须禁小陀螺。
     bool has_tunnel_cooling_buff = false; // 0x0204 显示持有冷却增益。
 };
 
@@ -314,7 +296,8 @@ struct WorldSnapshot {
     std::uint64_t target_timestamp_ms = 0; // 与本机 now_ms 同域的目标接收时间。
     std::uint8_t target_robot_id = 0;      // 1=重装，3=步兵，7=哨兵，0=未知。
 
-    // 本机 map 坐标系位姿（由 diesel_localization 提供，pose_valid 为唯一放行条件）。
+    // 本机 map 坐标系位姿（由 diesel_localization 提供，pose_valid
+    // 为唯一放行条件）。
     std::optional<NavigationGoal> robot_pose;
     std::uint64_t pose_timestamp_ms = 0;
     bool pose_valid = false;
@@ -455,7 +438,8 @@ struct Decision {
 struct DecisionConfig {
     // 基础撤退与看门狗参数（后续随实车与回放标定调整）。
     double retreat_hp_ratio = 0.30; // 演示进入阈值 30% = 120 HP。
-    // 10 Hz 裁判主通道（0x0201/0202/0208）超时；协议第 4 页常态延迟 130–200 ms。
+    // 10 Hz 裁判主通道（0x0201/0202/0208）超时；协议第 4 页常态延迟 130–200
+    // ms。
     std::uint64_t max_snapshot_age_ms = 400;
     // 2027 通信协议表 1-5（5–6 页）分级看门狗默认值：
     // 1 Hz 通道（0x0001 / 0x0101）含 200 ms 网络延迟留余量。
@@ -480,18 +464,19 @@ struct DecisionConfig {
     double field_width_m = 8.0;   // 赛规 §3.2.1（22 页）：战场宽 8 m。
     NavigationGoal central_zone_center{"map", 6.0, 4.0, 0.0}; // 场地中心占位。
     double central_zone_radius_m = 1.2; // 中央区驻守半径，待场地实测标定。
-    // 红方视角己方上隧道包围盒（来源 diesel_navigation/config/rmul_2027.regions.txt）。
+    // 红方视角己方上隧道包围盒（来源
+    // diesel_navigation/config/rmul_2027.regions.txt）。
     RectZone ally_tunnel_corridor{3.00, 7.05, 4.00, 7.87};
     // 红方视角对方补给禁区硬围栏（赛规 R45 第 59 页，坐标待实图精标）。
     RectZone enemy_supply_forbidden{9.50, 0.00, 12.00, 2.50};
 
     // 2027 3V3 战术调制与安全红线参数。
     std::uint16_t endgame_time_s = 15; // 300 s 残局最后 15 s 优先拼控区。
-    double high_dps_retreat_threshold = 80.0;      // 近 2 s 受击 >=80 HP/s。
-    double high_threat_retreat_hp_ratio = 0.55;    // 遇 42mm/集火提前撤退线。
-    double short_pursue_max_radius_m = 2.5;        // 短距前压最大离中央区半径。
-    double short_pursue_min_hp_ratio = 0.50;       // 短距前压最低血量比例。
-    int short_pursue_min_ammo = 50;                // 短距前压最低允许发弹量。
+    double high_dps_retreat_threshold = 80.0;   // 近 2 s 受击 >=80 HP/s。
+    double high_threat_retreat_hp_ratio = 0.55; // 遇 42mm/集火提前撤退线。
+    double short_pursue_max_radius_m = 2.5;     // 短距前压最大离中央区半径。
+    double short_pursue_min_hp_ratio = 0.50;    // 短距前压最低血量比例。
+    int short_pursue_min_ammo = 50;             // 短距前压最低允许发弹量。
     std::uint64_t short_pursue_max_duration_ms = 5000; // 单次短距前压上限。
     // 缓冲能量上限 60 J，低于 25 J 切节能防断电 5 s（赛规 §3.3.1.4 第 32 页）。
     std::uint16_t buffer_energy_eco_j = 25;

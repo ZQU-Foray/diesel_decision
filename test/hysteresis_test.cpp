@@ -56,7 +56,8 @@ void test_full_hp_exit_sequence()
         expect(run_decision(world, world.timestamp_ms, state), skills[i],
                reasons[i]);
     }
-    require(!state.retreat_active, "full HP exit threshold must release retreat");
+    require(!state.retreat_active,
+            "full HP exit threshold must release retreat");
     world.hp_ratio = 0.31;
     expect(run_decision(world, world.timestamp_ms), Skill::Pursue,
            DecisionReason::ConfirmedEnemy);

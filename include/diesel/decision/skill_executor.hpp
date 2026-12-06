@@ -28,11 +28,13 @@ struct ExecutionReport {
 };
 
 struct SkillExecutorConfig {
-    // 以下点位均以红方标准坐标系配置；蓝方（robot_id=107）由执行器自动 180° 镜像。
+    // 以下点位均以红方标准坐标系配置；蓝方（robot_id=107）由执行器自动 180°
+    // 镜像。
     std::vector<NavigationGoal> patrol_points;
     std::optional<NavigationGoal> retreat_point;
     std::vector<NavigationGoal> opening_route; // 入口、出口、占领点，按顺序。
-    // 中央区驻守躲 42mm 候选点（M1 用 YAML 静态点集闭环；为空则回落 opening_route.back()）。
+    // 中央区驻守躲 42mm 候选点（M1 用 YAML 静态点集闭环；为空则回落
+    // opening_route.back()）。
     std::vector<NavigationGoal> central_defend_points;
     // 多点防守轮换周期（毫秒）：用于打乱敌方重装 42mm 弹道预测。
     std::uint64_t defend_reposition_interval_ms = 2000;

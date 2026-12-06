@@ -200,7 +200,8 @@ void test_hurt_dps_and_tunnel_detection()
     require(near(w.derived.recent_dps, 100.0),
             "duplicate hit_sequence must not double-count DPS");
 
-    // 蓝方位于下隧道 (8.5, 0.54) 镜像到红方上隧道 (3.5, 7.46) -> 识别为隧道走廊。
+    // 蓝方位于下隧道 (8.5, 0.54) 镜像到红方上隧道 (3.5, 7.46) ->
+    // 识别为隧道走廊。
     w = base_world(5200);
     w.hardware.robot_id = 107;
     w.pose_valid = true;

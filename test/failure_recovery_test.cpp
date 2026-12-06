@@ -26,10 +26,9 @@ void test_sliding_window_and_backoff()
     cfg.tunnel_bypass_after_failures = 2;
 
     FailureRecovery recovery(cfg);
-    const Decision defend{Skill::DefendCentral,
-                          DecisionReason::CentralZoneDefending,
-                          ChassisMode::SpinVariable, AimPolicy::Scan360,
-                          FirePolicy::Conserve};
+    const Decision defend{
+        Skill::DefendCentral, DecisionReason::CentralZoneDefending,
+        ChassisMode::SpinVariable, AimPolicy::Scan360, FirePolicy::Conserve};
     const ExecutionReport failed{Skill::DefendCentral, Skill::Hold,
                                  ExecutionPhase::Failed};
 
@@ -69,8 +68,9 @@ void test_sliding_window_and_backoff()
           "exceeding window budget must report RecoveryExhausted");
 
     // 到达 t=200（t=100 的最早失败滑出 100ms 窗口），额度自动恢复，不再变砖！
-    check(recovery.filter(defend, 200).skill == Skill::DefendCentral,
-          "sliding window expiration must self-heal instead of permanent brick");
+    check(
+        recovery.filter(defend, 200).skill == Skill::DefendCentral,
+        "sliding window expiration must self-heal instead of permanent brick");
 
     // 任务成功后清空失败记录。
     recovery.observe(

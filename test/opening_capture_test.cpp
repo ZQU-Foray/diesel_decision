@@ -32,9 +32,8 @@ SkillExecutorConfig executor_config()
 {
     SkillExecutorConfig c;
     c.patrol_points = {{"map", 8., 0., 0.}};
-    c.opening_route = {{"map", 1., 0., 0.},
-                       {"map", 2., 0., 0.},
-                       {"map", 3., 0., 0.}};
+    c.opening_route = {
+        {"map", 1., 0., 0.}, {"map", 2., 0., 0.}, {"map", 3., 0., 0.}};
     c.capture_timeout_ms = 50;
     return c;
 }
@@ -161,8 +160,7 @@ void capture_timeout(const std::string &xml)
                            DecisionReason::OpeningCapturePending};
     for (std::uint64_t now = 0; now <= 30; now += 10)
         executor.tick(opening, world(now), now);
-    check(executor.tick(opening, world(80), 80).phase ==
-              ExecutionPhase::Failed,
+    check(executor.tick(opening, world(80), 80).phase == ExecutionPhase::Failed,
           "missing capture feedback must time out");
 }
 void resume_bypass_and_blue_mirror(const std::string &xml)
@@ -174,12 +172,12 @@ void resume_bypass_and_blue_mirror(const std::string &xml)
     DecisionConfig policy_config;
     policy_config.opening_enabled = true;
     SkillExecutorConfig cfg = executor_config();
-    cfg.opening_route = {{"map", 3.0, 7.4, 0.0},
-                         {"map", 4.2, 7.4, 0.0},
-                         {"map", 6.0, 4.0, 0.0}};
+    cfg.opening_route = {
+        {"map", 3.0, 7.4, 0.0}, {"map", 4.2, 7.4, 0.0}, {"map", 6.0, 4.0, 0.0}};
     SkillExecutor executor(nav, cfg, xml, policy_config);
 
-    // 1. 断点续行：机器人已越过隧道出口靠近中央区 -> 直接跳过入口/出口奔赴占领点。
+    // 1. 断点续行：机器人已越过隧道出口靠近中央区 ->
+    // 直接跳过入口/出口奔赴占领点。
     auto w = world(0);
     w.pose_valid = true;
     w.pose_timestamp_ms = 0;

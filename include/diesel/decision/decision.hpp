@@ -15,7 +15,8 @@ ActionMask compute_action_mask(const WorldSnapshot &world,
                                const DecisionState &state, std::uint64_t now_ms,
                                const DecisionConfig &config = {});
 
-/// 检查追击目标是否满足 2027 RMUL 短距前压几何与禁区硬围栏（供 mask 与安全门共用）。
+/// 检查追击目标是否满足 2027 RMUL 短距前压几何与禁区硬围栏（供 mask
+/// 与安全门共用）。
 bool short_pursue_target_safe(const WorldSnapshot &world, std::uint64_t now_ms,
                               const DecisionConfig &config = {});
 
