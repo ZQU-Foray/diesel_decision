@@ -4,6 +4,22 @@
 
 Date: 2026-12-06
 
+Context: PR #2（M1 重构与 `diesel_decision` 命名同步）6/6 CI 全绿后，上游依赖仓（`diesel_interfaces`、`diesel_platform`、`diesel_navigation` 等）尚未开始同步变更，本机 Ubuntu 也未运行 `diesel_simulation`。决策仓需要继续推进可独立落地的实战能力与量化验证基线。
+
+Decision: 基于 `feat/rmul2027-m1-core`（`1675504`）切出 `feat/rmul2027-m2` 推进 M2 选项 A：
+1. **中央区动态候选点评分器与地图解耦**：在 `diesel_decision_core` 内定义零外部依赖的 `CostQuery` 回调接口，由 `DefendPointScorer` 结合障碍余量、42mm 切向规避、居中余量、交战距离与换点滞回实时选点；`DieselNavigationBackend` 负责将 `diesel::nav::Costmap` 桥接至 `CostQuery`，确保核心库继续零外部依赖且可独立单测；
+2. **2027 RMUL 3V3 轻量 2D 对局仿真使用纯 C++17 主引擎**：直接零拷贝复用本仓真实 `WorldSnapshot`、`StateEstimator`、`run_decision`、`FailureRecovery` 与 `SkillExecutor`，保证“仿真 schema 与实车 100% 同源、单局 << 1 s、同种子可复现”，并纳入 CTest 与 GitHub CI 自动回归；
+3. **结构化 JSONL 黑匣子日志**：单线程无锁轻量写入，ROS 节点通过 `trace_log_path` 可选启用（默认关闭），覆盖 `execution_plan.md` 要求的逐周期源/单调时间戳、mask、评分、安全门与执行状态可追溯性；
+4. **多套 YAML 战术包**：在 `config/profiles/` 下提供 `balanced` / `aggressive` / `no_tunnel` 三套预设，便于赛场按对手风格与实测隧道净高（243 mm vs 250 mm）一键切换。
+
+Breaking Changes: 无破坏性变更；`SkillExecutorConfig` 与 `DecisionNode` 参数均以带默认值的向后兼容方式扩展，M1 全部 9 组测试与既有配置继续兼容。
+
+Validation: 本条为 M2 需求与架构冻结提交，后续每完成一个逻辑单元执行本机 GCC 15 严检 + `clang-format`/`ruff`/`black` 检查，并在 Ubuntu 执行全量构建与 CTest/冒烟验收。
+
+## Decision
+
+Date: 2026-12-06
+
 Context: 组织仓库已统一更名为 `diesel_*`（`ZQU-Foray/diesel_decision` 的 `dev` 分支已合入 PR #1 `490fde0`，将 `.foray-layer` 改为 `.diesel-layer`），同时兄弟仓 `diesel_navigation` 采用 `include/diesel/nav/*.hpp`、`namespace diesel::nav`、`Apache-2.0` 许可及 `smoke_*.py` 冒烟脚本命名。原 `test/ros_runtime_test.py` 与 `test/diesel_ros_runtime_test.py` 命名会触发 `.github/workflows/ci.yml` 中无 ROS 环境的 `test-python`（`pytest -v`）作业导入 `rclpy` 失败。
 
 Decision: 用户确认合入 `dev` 前执行全仓 `diesel_decision` 命名同步与 CI 阻碍项修复：

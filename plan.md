@@ -2,6 +2,17 @@
 
 系统集成的阶段顺序、跨仓依赖和验收门槛见 [execution_plan.md](execution_plan.md)。后续执行以该文档为总路径，本文件继续记录逐阶段进度与证据。
 
+## M2：动态防守评分、轻量 2D 对局仿真、黑匣子与战术包（2026-12-06 启动）
+
+分支：`feat/rmul2027-m2`（基于 `feat/rmul2027-m1-core` `1675504`，PR #2 已 6/6 CI 全绿）。
+
+- [x] Commit 1：冻结 M2 需求与架构决策（`README.md`、`plan.md`、`decision.md`）
+- [ ] Commit 2：实现中央区动态候选点评分器（`DefendPointScorer` + `CostQuery` 抽象 + `DieselNavigationBackend` 代价桥接 + `SkillExecutor` 集成）+ 独立单测
+- [ ] Commit 3：实现 2027 RMUL 3V3 轻量 2D 对局仿真（`diesel_battle_sim` 库 + 场景库 + 100 局蒙特卡洛基线 CLI + 回归 CTest）
+- [ ] Commit 4：实现结构化 JSONL 决策黑匣子记录与离线回放验证，并接入 `diesel_decision_node`（`trace_log_path`）
+- [ ] Commit 5：新增多套赛场战术包（`config/profiles/{balanced,aggressive,no_tunnel}.yaml`）与 `launch` `profile` 参数支持
+- [ ] Ubuntu 全量构建、CTest 回归、两项 ROS 冒烟及 `clang-format` / `ruff` / `black` 全绿验收
+
 ## M1：2027 RMUL 3V3 哨兵决策重构（2026-12-06 启动）
 
 分支：`feat/rmul2027-m1-core`（基于 `750fde5`）。
@@ -19,7 +30,7 @@
 - [x] 重命名 ROS 冒烟脚本为 `test/smoke_ros_runtime.py` 与 `test/smoke_diesel_ros_runtime.py` 并同步 `.github/workflows/*.yml` 与项目文档
 - [x] Ubuntu `~/foray_build/diesel_m1` 复测 `colcon build` + `ctest`（9/9 PASS）+ `smoke_ros_runtime.py`（OK）+ `smoke_diesel_ros_runtime.py`（PASS）（2026-12-06 用户确认）
 - [x] 本机通过 `clang-format --dry-run --Werror`、`ruff check .` 与 `black --check --diff .`
-- [ ] 推送分支并发起指向 `dev` 的 PR
+- [x] 推送分支并发起指向 `dev` 的 PR（PR #2，6/6 CI 全绿，`1675504`）
 
 ## 系统集成计划启动（2026-12-02）
 
@@ -249,7 +260,7 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M1_DIESEL_VALIDATED_READY_FOR_PR_TO_DEV
+M2_IN_PROGRESS_DOCS_FROZEN
 
 ## Before Snapshot
 
