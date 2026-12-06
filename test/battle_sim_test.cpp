@@ -101,15 +101,17 @@ void test_specialized_scenarios()
     require(fault_m.safety_violations == 0,
             "fault injection must keep zero safety violations");
 
-    // 4. 残局最后 15 s 优先死守中央区。
+    // 4. 残局最后 15 s 即使处于 27.5% 低血也拒绝执行撤退，优先死守中央区。
     BattleSimConfig endgame_cfg;
     endgame_cfg.seed = 202713;
     endgame_cfg.scenario = SimScenarioKind::EndgameSprint;
     const auto endgame_m = sim.run(endgame_cfg);
     require(endgame_m.safety_violations == 0,
             "endgame sprint must keep zero safety violations");
-    require(endgame_m.endgame_central_ratio > 0.75,
-            "endgame sprint must stay inside central zone");
+    require(endgame_m.retreat_count == 0,
+            "endgame sprint must refuse Retreat skill even at 27.5% HP");
+    require(endgame_m.endgame_central_ratio >= 0.50,
+            "endgame sprint must hold central zone before any fatal hit");
 }
 
 void test_monte_carlo_batch_safety()

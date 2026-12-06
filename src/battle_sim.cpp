@@ -231,16 +231,23 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
     cached_hw.shooter_heat_limit = kHeatLimit;
 
     // 特定场景初始状态设定。
+    // 以 1000 ms 为单调时钟起点，规避 0 ms 边界下溢。
+    const std::uint64_t base_now_ms = 1000;
     std::uint64_t start_match_elapsed_ms = 0;
     if (config.scenario == SimScenarioKind::EndgameSprint) {
-        start_match_elapsed_ms = total_ms > 25000 ? total_ms - 25000 : 0;
+        // 直接从最后 15 s 残局窗口起步，初始低血量（27.5% < 30% 撤退线），
+        // 专门检验残局压低撤退意愿、死守中央区的真实策略语义。
+        start_match_elapsed_ms = total_ms > 15000 ? total_ms - 15000 : 0;
         robot = kCentralCanonical;
+        hp = 110.0;
         main_zone_captured = true;
         ally_progress = 5;
         zone_control = ZoneControl::Ally;
         ally_control_deg = 220.0;
         enemy_control_deg = 215.0;
         opening_leg = 3;
+        next_heavy_shot_ms = base_now_ms + start_match_elapsed_ms + 8000;
+        next_infantry_burst_ms = base_now_ms + start_match_elapsed_ms + 3000;
     }
 
     StateEstimator estimator;
@@ -255,8 +262,6 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
     std::uint32_t endgame_ticks = 0;
     std::uint32_t endgame_central_ticks = 0;
 
-    // 以 1000 ms 为单调时钟起点，规避 0 ms 边界下溢。
-    const std::uint64_t base_now_ms = 1000;
     for (std::uint64_t elapsed = start_match_elapsed_ms; elapsed <= total_ms;
          elapsed += step_ms) {
         const std::uint64_t now_ms = base_now_ms + elapsed;
@@ -547,10 +552,11 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
         // 实时安全不变量检查（严禁任何一拍绕过安全门）。
         check_safety_invariants(world, mask, decision, policy, metrics);
 
-        if (decision_state.retreat_active && !prev_retreating) {
+        const bool retreating_now = decision.skill == Skill::Retreat;
+        if (retreating_now && !prev_retreating) {
             ++metrics.retreat_count;
         }
-        prev_retreating = decision_state.retreat_active;
+        prev_retreating = retreating_now;
         prev_weak = weak;
         (void)prev_weak;
 
