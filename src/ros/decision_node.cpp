@@ -330,6 +330,7 @@ class DecisionNode : public rclcpp::Node {
                     "invalid diesel navigation configuration: " + nav_error);
             }
             diesel_navigation_.set_pose_max_age_ms(policy_.max_pose_age_ms);
+            diesel_navigation_.set_tunnel_enabled(!tunnel_bypass_default_);
             velocity_pub_ =
                 create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
             const auto map_qos =
@@ -637,6 +638,11 @@ class DecisionNode : public rclcpp::Node {
         }
         state_.tunnel_bypass_active =
             tunnel_bypass_default_ || recovery_.should_bypass_tunnel();
+#ifdef DIESEL_HAS_NAV_ENGINE
+        if (use_diesel_) {
+            diesel_navigation_.set_tunnel_enabled(!state_.tunnel_bypass_active);
+        }
+#endif
 
         const auto decision = run_decision(world, now_ms, state_, policy_);
         const auto mask = compute_action_mask(world, state_, now_ms, policy_);
