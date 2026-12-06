@@ -11,7 +11,7 @@
 ├── decision.md              关键工程决策日志
 ├── tree.md                  本文件
 ├── CODEOWNERS               Review 自动分派
-├── .foray-layer             所属层与依赖边界（CI 校验）
+├── .diesel-layer             所属层与依赖边界（CI 校验）
 ├── .gitignore
 ├── .clang-format           C++ 格式约定（4 空格）
 ├── CMakeLists.txt          离线构建、可选技能层、BT 导出目标探测与 ament 导出
