@@ -2,6 +2,66 @@
 
 ## Decision
 
+Date: 2026-12-02
+
+Context: 源码级接口审计发现定位健康契约有明确 pose_valid，但当前导航 ROS adapter 尚未接 localization TF 或任务 action/cancel feedback；视觉 wire schema 的绝对时间与后端单调时间不同，后端快照结构缺 schema 中 track id/target_class，且无 IFF。
+
+Decision: 不直接序列化视觉 backend 内部结构为协议消息，也不把当前 goal_pose/cmd_vel demo 视为可接入决策执行器的完整导航契约。先定义时钟域映射、轨迹 ID/类别来源、敌我身份来源和导航任务终态反馈，再进入 ROS adapter 实现。
+
+Validation: 核对 localization 的 LocalizationState.msg、MapMeta.msg、conversion.cpp 与 localization_node.cpp；navigation 的 README、nav_node.cpp；interfaces 的 vision.yaml/生成消息；vision backend 的 world_snapshot.hpp 和 tracker 接口。当前 Windows 环境未发现 C++ 编译器及 ROS 2，未运行构建或测试。
+
+## Decision
+
+Date: 2026-12-02
+
+Context: 用户确认决策仓需保留，其余旧名依赖 checkout 可删除并按新名重克隆。本机原有定位、导航、视觉、接口和 platform checkout 与正式仓名/当前 dev 存在差异。
+
+Decision: 清理旧名依赖目录并将 `diesel_interfaces`、`diesel_platform`、`diesel_localization`、`diesel_navigation`、`diesel_vision_backend`、`diesel_simulation`、`diesel_ws` 的 dev 分支浅克隆到规范名目录。保留 `foray_decision`。以新 checkout 为后续审阅基线，并在 integration.md 起草跨仓接口矩阵。
+
+Validation: 七个 checkout 均在 dev，HEAD 与远端核实 SHA 一致，`git status --short` 无修改。克隆/重检未运行 ROS/Gazebo 构建。
+
+## Decision
+
+Date: 2026-12-02
+
+Context: 当前 `diesel_ws/dev` 的 `.repos` pin platform `58e617f`，但远端 platform dev 已到 `467e9d1`；manifest 尚未收录 localization/navigation/simulation/decision/robots。`diesel_decision/dev` 仍为初始化状态，接口契约尚未冻结；导航、视觉 ROS 接线也有明确缺项。
+
+Decision: 不在决策仓内直接修改 workspace 仓或把临时 pin 当成已批准基线。先记录经远端核实的 dev SHA 与接口边界，形成供 workspace/接口 owner 评审的提案；接口冻结并通过 workspace 固定版本构建后，再进行字段适配和整链优化。
+
+Validation: 对 `diesel_interfaces`、`diesel_ws`、`diesel_simulation`、`diesel_localization`、`diesel_navigation`、`diesel_platform`、`diesel_vision_backend`、`diesel_decision` dev 做远端 SHA 核验并浅克隆/审阅 README、计划、依赖清单、构建入口和相关源目录。未运行 ROS 2 Humble/Gazebo 构建。
+
+## Decision
+
+Date: 2026-12-02
+
+Context: 远端 refs 核验后审阅了当前 `diesel_interfaces`、`diesel_ws` 与 `diesel_simulation` 的 dev 源码。接口仓的决策接口和裁判消息仍未冻结；workspace `.repos` 已 pin platform 58e617f，但当前 platform dev 为 467e9d1，且尚未纳入定位/导航/仿真/决策/装配仓。仿真明确提供定位和导航的整链验收入口。
+
+Decision: 阶段 0 的接口基线以当前 dev 源码状态为准，不沿用旧名接口 README 的描述作为最新事实。仿真验收采用 diesel_simulation 的 A2/A3/A6 既定口径。跨仓构建前需由 workspace 维护流程评审 `.repos` 更新和新增自研仓 pin，不能仅把分支名当作可复现集成版本。
+
+Validation: 三仓以 shallow clone 检出各自 dev SHA，审阅 README、接口计划、`.repos`、VERSIONS.md、仿真需求与源文件列表。未运行 ROS/Gazebo 构建，当前 Windows 执行环境不能据此宣称仿真验收通过。
+
+## Decision
+
+Date: 2026-12-02
+
+Context: 用户明确算法组依赖仓库位于 ZQU-Foray 组织，开发以各仓 `dev` 分支为基线；指定 `diesel_localization`、`diesel_navigation`、`diesel_vision_backend`、`diesel_platform` 与 `diesel_simulation` 的 `dev` 链接，并补充历史仓库已改名，当前仓统一使用 `diesel_*` 命名。通信协议由 `diesel_platform` 承载。用户希望按阶段执行、验收并持续优化，并提出本地部署决策模型。
+
+Decision: 新增跨仓哨兵集成总计划，按仓库基线、接口契约、离线规则基线、platform/裁判状态、定位导航、视觉态势、仿真优化、本地模型评估、整车验收排序。决策模型先离线评估和影子运行，只有达到目标硬件时延/资源及相对规则基线收益门槛后才允许进入受约束的战术意图链路。正式跨仓接口和仿真入口需从各仓 `dev` 源码核实并在 workspace 清单锁定。
+
+Validation: 计划对照本仓 README、plan.md、integration.md 与用户提供的仓库职责、链接和迁名说明编写。正式仓库名称及职责映射依据用户提供的信息；本机旧名 checkout 的 remote 对应关系、消息字段、构建入口和运行测试仍需源码核实。
+
+## Decision
+
+Date: 2026-12-02
+
+Context: 阶段 0 本机审计发现多个旧名 checkout 的 Git remote 仍指向 `foray_*` URL，与用户提供的当前 `diesel_*` 仓库链接不一致。部分历史 README 还反映接口初始化中、协议候选并存和导航/视觉接线未完成。
+
+Decision: 将这些本机快照仅作为历史实现参考，不把其提交 SHA 当作 diesel 仓库基线。正式集成基线须来自当前 diesel remotes 的 `dev` 分支，并由 workspace 元仓锁定。先核实接口仓和 platform 的权威协议状态，再进入跨仓字段冻结。
+
+Validation: `git remote -v` 与 `git rev-parse` 已对本机 `diesel_platform`、旧名接口/定位/导航/视觉仓核验；未执行 fetch 或修改任何依赖仓。仿真和 workspace checkout 本机未发现。
+
+## Decision
+
 Date: 2026-11-18
 
 Context: 用户在 Ubuntu 完成平台/自瞄联合构建命令后的截图显示自瞄后端

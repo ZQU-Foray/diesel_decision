@@ -7,6 +7,7 @@
 ├── README.md                本仓定位、接口、上下游
 ├── AGENTS.md                AI 协作规范
 ├── plan.md                  开发计划与进度
+├── execution_plan.md        哨兵系统跨仓集成、阶段验收与模型评估总计划
 ├── decision.md              关键工程决策日志
 ├── tree.md                  本文件
 ├── CODEOWNERS               Review 自动分派

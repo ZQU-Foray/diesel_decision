@@ -1,5 +1,41 @@
 # 开发计划
 
+系统集成的阶段顺序、跨仓依赖和验收门槛见 [execution_plan.md](execution_plan.md)。后续执行以该文档为总路径，本文件继续记录逐阶段进度与证据。
+
+## 系统集成计划启动（2026-12-02）
+
+### 规范名 dev 依赖 checkout
+
+- [x] 清理旧名依赖 checkout，保留 `foray_decision` 决策仓
+- [x] 在 `D:\ZQU-Foray` 按规范仓名重克隆七个依赖仓 `dev`，核验 SHA 与工作区干净
+- [x] 基于当前源码在 `integration.md` 起草跨仓接口矩阵
+- [x] 从消息和 ROS adapter 源码核实定位有效性、TF、导航反馈、视觉时间域/轨迹字段差异
+- [ ] 接口 owner 评审矩阵并冻结正式消息契约
+- [ ] workspace owner 评审 `.repos`/`VERSIONS.md` pin 更新并纳入定位、导航、仿真、决策仓
+
+### 阶段 0 远端基线和源码入口复核
+
+- [x] 查询正式 `diesel_*` 依赖的 `dev` SHA，并与本机可用 checkout 对照
+- [x] 审阅 `diesel_interfaces`、`diesel_ws`、`diesel_simulation` 的 README、计划/依赖清单与仿真验收入口
+- [x] 审阅 `diesel_localization`、`diesel_navigation`、`diesel_platform`、`diesel_vision_backend`、`diesel_decision` 当前 `dev` 入口与边界
+- [x] 形成 `diesel_ws` 版本 pin 和跨仓接口状态的审查提案
+- [ ] workspace 维护者评审并更新 `.repos`/`VERSIONS.md`，纳入经确认的定位、导航、仿真、决策集成版本
+- [ ] 以评审后的固定版本执行 Humble 干净构建和仿真验收
+- [ ] 接口 owner 冻结决策/裁判与定位、导航、视觉状态契约，再进入阶段 1 字段矩阵
+
+- [x] 建立依赖阶段、逐阶段验收和反馈闭环总计划
+- [x] 将本地部署决策模型纳入阶段路径，明确前置条件、影子运行和回退验收
+- [x] 阶段 0：盘点本机可用依赖快照的分支、提交 SHA、干净状态及 README 构建/接口摘要
+- [x] 阶段 0：核实本机旧名导航、视觉、定位、接口 checkout 的 Git remote，确认它们仍指向历史 `foray_*` URL
+- [x] 阶段 0：只读核验正式仓 `dev`/`main` SHA，确认导航/视觉旧 checkout 与新仓 dev 精确匹配
+- [x] 阶段 0：浅克隆并审阅 `diesel_interfaces`、`diesel_ws`、`diesel_simulation` 的当前 dev README/计划/清单
+- [ ] 阶段 0：修订前确认 `diesel_ws/.repos` 中 platform 旧 pin，并按元仓规则评审依赖版本组合
+- [ ] 阶段 0：将 localization、navigation、simulation、decision、robots 的集成版本纳入可构建 workspace 组合
+- [x] 阶段 0：确认 `diesel_simulation` 仿真入口为 `diesel_simulation_bringup navigation_sim.launch.py`，workspace 文档给出 `accept.py ready`
+- [x] 阶段 0：确认 `diesel_interfaces` 决策接口待冻结、裁判消息待迁入，platform 候选协议仍有待裁决项
+- [ ] 阶段 1：整理逐字段接口矩阵并由接口 owner 评审
+- [ ] 阶段 2：统一离线回放场景与规则策略基线指标
+
 ## P0 草稿进度（2026-10-28）
 
 - [x] 建立离线 C++17 决策核心与独立测试

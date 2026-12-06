@@ -1,7 +1,35 @@
 # 决策对接清单（讨论稿）
 
 当前外部导航、自瞄尚未完成。本清单用于和模块负责人确认需求，不冻结话题、消息
-或平台协议，不表示对应仓已承诺实现。正式定义应收敛到 foray_interfaces。
+或平台协议，不表示对应仓已承诺实现。正式定义应收敛到 `diesel_interfaces`，以该仓已生成消息及规范文件为准。
+
+## 当前 dev 基线核实（2026-12-02）
+
+本机已按 `dev` 重新克隆当前依赖仓。接口 `752f8a4`、platform `467e9d1`、定位 `7f4d81a`、导航 `66c2e5a`、视觉后端 `b97bed6`、仿真 `33f692b`、workspace `71042b6`。旧名定位/导航/视觉/platform/接口 checkout 已移除，决策仓保留。该基线是源码审阅与接口评审基线；`diesel_ws/.repos` 当前 platform pin 仍是 `58e617f`，在维护者评审更新前，不能视为已锁定整机版本。
+
+## 跨仓接口矩阵（工作稿，未冻结）
+
+| 数据流 | 当前源码事实 | 决策器需要的契约 | 验收/未决项 |
+|---|---|---|---|
+| 比赛与裁判状态 → 决策 | `diesel_interfaces` 决策字段待冻结，裁判消息待迁入；`diesel_platform` 通信仍有候选稿 | 比赛阶段、存活/虚弱、HP、允许发弹量、急停、热量/发射许可及字段级有效性/时间戳 | 逐字段核对官方协议可用性与来源；未知/过期值需明确表示 |
+| 定位 → 决策/导航 | `diesel_localization` Humble colcon；消费 PointCloud2 与地图 manifest，发布定位健康/状态及 TF | 定位有效性、健康等级、map→odom/base TF、时间戳和地图身份 | bag 重放先验证状态机与 TF；仿真按 A2 验收精度，定义 LOST/DEGRADED 时行为 |
+| 决策 → 导航 | `diesel_navigation` 核心可独立 CMake；ROS adapter 可选，当前列 map+odom+goal_pose→cmd_vel | 有句柄的目标接受/拒绝、运行、到达、失败原因、取消终态和速度归零反馈 | 新旧目标隔离、取消确认、断连恢复；ROS 上游定位 TF 尚未接好 |
+| 视觉前端 → 后端 → 决策 | `diesel_vision_backend` 消费 Observation，产出跟踪/融合 WorldSnapshot；不做检测/PnP/IFF，也无决策 ROS 节点 | 带源时间戳、目标ID、敌我确认来源、可见/丢失、置信度、坐标系和目标健康 | 敌我识别及坐标变换由上游补；目标过期不能被接收时间刷新 |
+| 仿真 → 全链 | `diesel_simulation` 配套 Humble/Gazebo Fortress，独立工作区；A2 定位、A3 导航穿隧道、A6 启动闭环 | 可重放 /clock、真值、传感器与节点健康，测试端到端导航/定位 | `diesel_ws` README 给独立 launch 与 accept.py ready；当前 `.repos` 未 pin 仿真和定位/导航仓 |
+| 本地模型 → 决策 | `diesel_decision/dev` 当前初始化、暂无源码 | 有限枚举高层意图、截止时间、模型版本、输出校验和规则回退 | 先完成规则回放基线及目标硬件资源测试，模型仅影子运行起步 |
+
+跨仓统一约定沿用 `diesel_interfaces` 规范：单位和坐标遵循 REP-103/105；消息有 stamp/frame_id；估计值含置信度；字段记录语义、单位、坐标系、范围和缺省表示。接口仓当前仍在初始化，矩阵是讨论稿，须由各 owner 评审冻结。
+
+## 源码级差异与适配验收
+
+- 定位的 `LocalizationState.msg` 已提供 `pose_valid`、`confidence`、`age_sec`、`state`、`source` 和 `reason`。只有 `pose_valid=true` 才能消费 pose；INITIALIZING/LOST 的 pose 仅用于诊断。`header.stamp` 是发布时刻，数据新鲜度还需结合 `age_sec`。定位还发布 `map→odom` TF 与 `localization/map_meta`，地图元信息含版本、原点、分辨率、尺寸及 PCD/grid 哈希。
+- 导航 ROS adapter 当前只订阅 `map`、`odom`、`goal_pose` 并发布 `cmd_vel`，没有任务 UUID、到达/失败 action 结果、取消终态或导航健康话题，且明确暂不接 TF。决策器现有 `NavigationBackend` 的异步目标反馈契约不能直接接这个 adapter。需要在 adapter 增加 action/状态契约或由装配桥接层提供等价反馈，且消费 `pose_valid` 与定位 TF。
+- `diesel_interfaces/protocol/vision.yaml` 的 `WorldSnapshot.stamp` 是协议 `time`，规范为绝对时间；视觉后端内部 `WorldSnapshotData.stamp_s` 明确是单调秒。边界转换必须知道两者时钟域并保留采样源时间，不能直接把 double 当 ROS 时间。
+- 视觉协议 `TrackedTarget` 有 `id`、`target_class`、位置/速度、置信度、丢帧数和状态；当前后端内部 `SnapshotTrack` 仅含 armor_id、位置/速度、置信度、state，缺 `id` 和 `target_class`。目前 `build_world_snapshot` 注释描述单目标且至多一条轨迹。因此在声称可直接序列化为正式 `WorldSnapshot` 前，需明确 ID/类别生成和多目标扩展方案。
+- 当前 vision 协议与 backend 均不提供明确敌我识别。`armor_id` 仅表示装甲板编号，不能映射为敌我。相机检测输入也可能是未解算占位值，需用有效标志/规范值避免把 xyz=0、yaw=0 解释为真实观测。
+- 可运行验证方面，导航核心仓提供无 ROS CMake/CTest；定位仓和仿真仓要求 ROS 2 Humble/Gazebo Fortress；视觉 backend 依赖 ament、Eigen 和 platform core。当前 Windows 环境未发现 C++ 编译器或 ROS，因此本轮完成源码审计，尚不能声称这些构建/测试通过。
+
+接口适配验收按数据流逐项执行：发布端 rosbag 录制与回放、接收端字段/时钟/TF 断言、失效与过期故障注入、导航取消与旧目标迟到反馈测试、视觉敌我未知及目标失效测试。每项通过后再纳入 workspace 集成测试。
 
 ## 导航：需要目标执行和反馈
 
