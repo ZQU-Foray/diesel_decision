@@ -146,6 +146,23 @@ if(DIESEL_BUILD_SKILLS)
         target_link_libraries(diesel_central_zone_test PRIVATE diesel_decision_skills)
         add_test(NAME diesel_central_zone_test COMMAND diesel_central_zone_test
             "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/sentry_main.xml")
+        if(DIESEL_NAV_SOURCE_DIR)
+            add_executable(diesel_real_map_integration_test test/real_map_integration_test.cpp)
+            target_link_libraries(diesel_real_map_integration_test PRIVATE
+                diesel_decision_skills diesel_decision_nav_backend)
+            add_test(NAME diesel_real_map_integration_test COMMAND diesel_real_map_integration_test
+                "${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/sentry_main.xml"
+                "${DIESEL_NAV_SOURCE_DIR}")
+        endif()
+    endif()
+    if(DIESEL_NAV_SOURCE_DIR)
+        add_executable(diesel_real_map_demo examples/real_map_demo.cpp)
+        target_link_libraries(diesel_real_map_demo PRIVATE
+            diesel_decision_skills diesel_decision_nav_backend)
+        target_compile_definitions(diesel_real_map_demo PRIVATE
+            DIESEL_DEFAULT_TREE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees/sentry_main.xml"
+            DIESEL_DEFAULT_NAV_DIR="${DIESEL_NAV_SOURCE_DIR}")
+        install(TARGETS diesel_real_map_demo RUNTIME DESTINATION lib/${PROJECT_NAME})
     endif()
     install(TARGETS diesel_decision_skills EXPORT diesel_decision_targets
         ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)

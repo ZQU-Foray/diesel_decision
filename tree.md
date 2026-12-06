@@ -57,7 +57,8 @@
 │   ├── decision_demo.cpp    常规、异常与生命周期场景的意图/原因示例
 │   ├── hysteresis_demo.cpp  连续血量变化的撤退锁定演示
 │   ├── patrol_demo.cpp      从巡逻到低血量取消的模拟演示
-│   └── battle_sim_cli.cpp   2027 轻量对局仿真批量蒙特卡洛基线 CLI
+│   ├── battle_sim_cli.cpp   2027 轻量对局仿真批量蒙特卡洛基线 CLI
+│   └── real_map_demo.cpp    官方 RMUL 2027 STEP 地图 4 场景全链路闭环中文诊断 CLI
 ├── test/
 │   ├── decision_test.cpp    原因、生命周期权限与安全门绕过测试
 │   ├── state_estimator_test.cpp 红蓝镜像、虚弱推导、中央区进度与受击 DPS 测试
@@ -70,7 +71,9 @@
 │   ├── all_skills_test.cpp  当前技能、目标失效与虚弱/撤退恢复测试
 │   ├── opening_capture_test.cpp 开局优先级、路线、占领等待、断点续行与中断测试
 │   ├── central_zone_test.cpp 中央区防守、失控回占、观测时效与取消测试
-│   ├── diesel_backend_test.cpp 地图、速度、取消与位姿过期测试
+│   ├── diesel_backend_test.cpp 地图、动态障碍、隧道开关、膨胀查询、速度、取消与位姿过期测试
+│   ├── real_map_scenarios.hpp 官方 2.5 cm rmul_2027.pgm 全链路 4 场景闭环运行器
+│   ├── real_map_integration_test.cpp 真实 STEP 地图红/蓝穿隧道、堵洞绕外路与动态防守避障闭环测试
 │   ├── smoke_diesel_ros_runtime.py 隔离 ROS 域的导航速度与急停闭环冒烟
 │   ├── smoke_ros_runtime.py Ubuntu 安装环境中的 ROS 消息链路冒烟
 │   └── test_analyze_trace.py 黑匣子中文复盘脚本纯 Python pytest 单测
