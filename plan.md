@@ -2,6 +2,16 @@
 
 系统集成的阶段顺序、跨仓依赖和验收门槛见 [execution_plan.md](execution_plan.md)。后续执行以该文档为总路径，本文件继续记录逐阶段进度与证据。
 
+## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 启动）
+
+分支：`feat/rmul2027-m2-tuning`（基于 `feat/rmul2027-m2` `09a006a`，M2 PR 已 6/6 CI 全绿）。
+
+- [x] Commit 1：冻结 M2.5 需求与工程决策（`README.md`、`plan.md`、`decision.md`）
+- [ ] Commit 2：实现底盘缓冲能量滞回防抖（`eco_save_active` / `buffer_energy_eco_exit_j`）与 1 号重装 42mm 集火压制 + 单元测试 + YAML 同步
+- [ ] Commit 3：升级 `diesel_battle_sim_cli` 支持中文场景战报、同种子对照（`--compare`）与黑匣子导出（`--dump-trace`）
+- [ ] Commit 4：新增纯 Python 标准库黑匣子中文复盘脚本 `scripts/analyze_trace.py` 与 `test/test_analyze_trace.py`（接入 CI `pytest`）
+- [ ] Ubuntu 全量构建、CTest 回归、对照战报验收与本机 `clang-format`/`ruff`/`pytest` 全绿
+
 ## M2：动态防守评分、轻量 2D 对局仿真、黑匣子与战术包（2026-12-06 启动）
 
 分支：`feat/rmul2027-m2`（基于 `feat/rmul2027-m1-core` `1675504`，PR #2 已 6/6 CI 全绿）。
@@ -263,7 +273,7 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M2_UBUNTU_VALIDATED_12_OF_12_READY_FOR_PR
+M2_5_IN_PROGRESS_DOCS_FROZEN
 
 ## Before Snapshot
 

@@ -4,6 +4,22 @@
 
 Date: 2026-12-06
 
+Context: M2 PR 6/6 CI 全绿且 120 局轻仿真基准零安全违规，但在「重装 42mm 高压压制」场景中观察到两处可优化短板：(1) 底盘缓冲能量仅设单阈值 `< 25 J` 切节能，容易在临界值附近反复抖动导致小陀螺频繁中断；(2) 当敌方 1 号重装在中央区外持续倾泻 200 伤 42mm 弹丸时，我方因敌未踩圈默认停留在节流点射 `Conserve`，压制效率偏低；同时缺少一键中文复盘工具直观审阅 JSONL 黑匣子日志。
+
+Decision: 在 `feat/rmul2027-m2-tuning` 分支推进 M2.5：
+1. 引入缓冲能量双阈值滞回（`< 25 J` 进入 `EcoSave`，`>= 40 J` 释放，`DecisionState::eco_save_active` 在阵亡与非运行态清零），L5-a 与 L5-c 同步消费；
+2. 当弹量充裕（`> conserve_ammo_threshold`）且锁定 1 号重装或刚遭 42mm 重击时，火控建议升级为 `BurstFull`（仍严格受 220 热量软红线与虚弱/急停安全门钳位）；
+3. 升级 `diesel_battle_sim_cli` 输出中文场景战报、支持同种子对照与 JSONL 黑匣子导出；
+4. 新增零外部依赖的 `scripts/analyze_trace.py` 中文复盘脚本，并补充 `test/test_analyze_trace.py` 让 GitHub CI 的 `test-python` 作业执行真实回归验证。
+
+Breaking Changes: 无破坏性变更；`buffer_energy_eco_exit_j` 与 `eco_save_active` 均提供向后兼容默认值。
+
+Validation: 本条为 M2.5 需求冻结提交，后续逐单元通过 GCC 15、`clang-format`、`ruff`、`pytest` 与 Ubuntu 实跑对比验收。
+
+## Decision
+
+Date: 2026-12-06
+
 Context: PR #2（M1 重构与 `diesel_decision` 命名同步）6/6 CI 全绿后，上游依赖仓（`diesel_interfaces`、`diesel_platform`、`diesel_navigation` 等）尚未开始同步变更，本机 Ubuntu 也未运行 `diesel_simulation`。决策仓需要继续推进可独立落地的实战能力与量化验证基线。
 
 Decision: 基于 `feat/rmul2027-m1-core`（`1675504`）切出 `feat/rmul2027-m2` 推进 M2 选项 A：
