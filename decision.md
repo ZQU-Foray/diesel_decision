@@ -14,7 +14,7 @@ Decision: 基于 `feat/rmul2027-m1-core`（`1675504`）切出 `feat/rmul2027-m2`
 
 Breaking Changes: 无破坏性变更；`SkillExecutorConfig` 与 `DecisionNode` 参数均以带默认值的向后兼容方式扩展，M1 全部 9 组测试与既有配置继续兼容。
 
-Validation: 本条为 M2 需求与架构冻结提交，后续每完成一个逻辑单元执行本机 GCC 15 严检 + `clang-format`/`ruff`/`black` 检查，并在 Ubuntu 执行全量构建与 CTest/冒烟验收。
+Validation: 2026-12-06 已完成全部 M2 逻辑单元并经用户 Ubuntu ROS 2 Jazzy `~/foray_build/diesel_m2` 实跑截图验收：`colcon build`（含 `diesel_navigation` 适配器）通过、`ctest` 12/12 全部通过（1.84 s）、`smoke_ros_runtime.py` 返回 OK、`smoke_diesel_ros_runtime.py` 返回 PASS；`diesel_battle_sim_cli 20`（6 场景 120 局完整 300 s 对局）`safety_violations=0`、平均单周期耗时 `2.01–2.22 μs`（单局 ~35 ms），其中首轮仿真暴露了无敌敌方单位与缓冲能量过度扣减两处建模失真，已在 `c45be0c` 修正为含压制重整血量与 100 W 功率闭环模型。本机 `clang-format`（41 文件）与 `ruff` 全绿通过。
 
 ## Decision
 

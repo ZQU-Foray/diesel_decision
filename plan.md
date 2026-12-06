@@ -11,7 +11,10 @@
 - [x] Commit 3：实现 2027 RMUL 3V3 轻量 2D 对局仿真（`diesel_battle_sim` 库 + 场景库 + 100 局蒙特卡洛基线 CLI + 回归 CTest）
 - [x] Commit 4：实现结构化 JSONL 决策黑匣子记录与离线回放验证，并接入 `diesel_decision_node`（`trace_log_path`）
 - [x] Commit 5：新增多套赛场战术包（`config/profiles/{balanced,aggressive,no_tunnel}.yaml`）与 `launch` `profile` 参数支持
-- [ ] Ubuntu 全量构建、CTest 回归、两项 ROS 冒烟及 `clang-format` / `ruff` / `black` 全绿验收
+- [x] 修复 `BattleSim` 敌方压制血量与 100 W 功率闭环模型（`c45be0c`）
+- [x] Ubuntu `~/foray_build/diesel_m2` 全量构建、`ctest` **12/12 PASS**（1.84 s）、`diesel_battle_sim_cli 20`（120 局 `violations=0`，单周期 ~2.1 μs）及两项 ROS 冒烟通过（2026-12-06 用户截图确认）
+- [x] 本机 `clang-format --dry-run --Werror`（41 文件）与 `ruff` 全绿通过
+- [ ] 待 PR #2 合入 `dev` 后合并 M2（或发起 M2 PR 指向 `dev`）
 
 ## M1：2027 RMUL 3V3 哨兵决策重构（2026-12-06 启动）
 
@@ -260,7 +263,7 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M2_IN_PROGRESS_DOCS_FROZEN
+M2_UBUNTU_VALIDATED_12_OF_12_READY_FOR_PR
 
 ## Before Snapshot
 

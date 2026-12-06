@@ -33,6 +33,15 @@ M2 在本仓内不阻塞上游跨仓进度，聚焦实战策略质量与可复�
 4. **多套赛场战术包 YAML（`config/profiles/`）**：
    - 提供 `balanced.yaml`（默认稳健控圈）、`aggressive.yaml`（积极短距前压）与 `no_tunnel.yaml`（若实测隧道 243 mm/250 mm 擦顶一键禁用隧道绕外路）；`launch/decision.launch.py` 新增 `profile` 参数。
 
+> **M2 验证状态（2026-12-06）**：分支 `feat/rmul2027-m2`（`c45be0c`）已在 Ubuntu ROS 2 Jazzy 全新目录
+> `~/foray_build/diesel_m2` 完成全量验收：`colcon build`（`-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=...`）成功、
+> `ctest` **12/12 PASS**（1.84 s）、`smoke_ros_runtime.py`（OK）与 `smoke_diesel_ros_runtime.py`（PASS）通过；
+> `diesel_battle_sim_cli 20`（6 场景 × 20 局 = 120 局完整 300 s 对局）**全部 0 安全违规**、单周期平均耗时 `2.01–2.22 μs`、
+> 单局墙钟 `~35 ms`（`StandardMatch` 100% 胜 / 控区 259.6 s，`Heavy42mmPressure` 70% 胜 / 控区 120.6 s，
+> `TunnelBlocked` 100% 胜 / 控区 240.8 s，`EndgameSprint` 100% 胜 / 残局 25.0 s 满守，
+> `FaultInjection` 100% 胜 / 0 违规，`RespawnWeaknessCycle` 100% 胜 / 控区 257.8 s）。
+> 本机 `clang-format --dry-run --Werror`（41 个 C/C++ 文件）与 `ruff` 检查全部通过。
+
 ## M1：2027 RMUL 3V3 哨兵决策重构基线（2026-12-06 冻结）
 
 本节结合《比赛规则手册 V1.0.0（20261015）》与《通信协议 V1.0.0（20261029）》，
