@@ -22,6 +22,8 @@ Validation: 本条为需求冻结与跨仓接口清单提交，尚未改动 C++ 
 
 2026-12-06 Commit 3 落地：统一 L5-b/a/c 链路，彻底消除 `hysteresis.cpp` 绕开 `decide()` 的架构分裂；`Weak` 安全门放行 `RecoverWeakness` 且强制 `AimPolicy::None + FirePolicy::HoldFire`；撤退与解虚弱默认回满血（100%）出山；中央区观测切至 1 Hz `max_event_age_ms=2200 ms`；实现残局最后 15 s 拼控区调制、42mm 高威胁提前撤退、有条件短距前压（2.5 m 半径 + R45 禁区围栏 + 5 s 上限）与 4 通道硬安全钳位（隧道禁陀螺、低缓冲能量切 `EcoSave`、近 260 热限软停火）。全部核心源码与测试通过 ARM GCC C++17 严检。
 
+2026-12-06 Commit 4 落地：重写自愈型 `FailureRecovery v2`——以 20 s 滑动时间窗 + 2s→4s→8s 指数退避替代整局永久耗尽锁死；保留 Hold/Idle 取消确认屏障；任务成功、复活与新局自动清理失败窗口；`OpeningCapture` 连续失败自动输出 `should_bypass_tunnel()` 建议切换绕外路；冷却期间仅停底盘、不切断云台自卫索敌与火控建议。通过 ARM GCC C++17 严检。
+
 ## Decision
 
 Date: 2026-12-02

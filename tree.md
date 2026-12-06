@@ -71,9 +71,10 @@
 
 > P3 提供可选 ROS 原型节点；尚无真实 Nav2 或 MCU 执行适配器。
 
-P4 新增：`include/foray_decision/failure_recovery.hpp` 与 `src/failure_recovery.cpp`
-负责按技能累计失败预算、Hold 确认与冷却；`test/failure_recovery_test.cpp`
-验证执行闭环与取消屏障；`integration.md` 保存跨仓对接讨论清单。
+P4 新增并在 M1 升级：`include/foray_decision/failure_recovery.hpp` 与 `src/failure_recovery.cpp`
+实现自愈型滑动时间窗失败恢复、指数退避、Hold 确认屏障、穿洞受阻切绕外路与新局/复活重置；
+`test/failure_recovery_test.cpp` 验证滑动窗自愈、指数退避、绕外路触发与取消屏障；`integration.md`
+保存跨仓接口诉求与讨论清单。
 
 P5 未新增源文件：生命周期类型位于 `types.hpp`，PrototypeWorld 负责原型传输，
 `skill_layer.cpp` 与 `safety_gate.cpp` 分别执行 mask 和出口复核。
