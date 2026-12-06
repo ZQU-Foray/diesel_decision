@@ -1,0 +1,13 @@
+# 赛场战术包：禁隧道安全模式
+# 适用于实测 243 mm 车高在 250 mm 隧道加铺地胶（赛规 §3.2.4）下有擦顶风险，
+# 或对方高频堵隧道场景：开局直接走外路抢占中央区。
+diesel_decision_node:
+  ros__parameters:
+    tunnel_bypass_default: true
+    tunnel_bypass_after_failures: 1
+    dynamic_defend_scoring_enabled: true
+    retreat_enter_hp_ratio: 0.30
+    retreat_exit_hp_ratio: 1.00
+    short_pursue_max_radius_m: 2.2
+    buffer_energy_eco_j: 25
+    heat_soft_margin: 40

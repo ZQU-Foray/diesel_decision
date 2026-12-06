@@ -17,8 +17,10 @@
 ├── CMakeLists.txt           离线构建、可选技能层、BT 导出目标探测与 ament 导出
 ├── package.xml              ROS 2/colcon 包元数据（diesel_decision，Apache-2.0）
 ├── msg/                     本仓局部消息，含原型比赛阶段、生命状态与 2027 裁判分通道观测
-├── config/decision.yaml     模拟运行参数与红方标准地图点位
-├── launch/decision.launch.py ROS 原型装配，可选模拟状态输入
+├── config/
+│   ├── decision.yaml        基础模拟运行参数与红方标准地图点位
+│   └── profiles/            赛场战术包叠加配置（balanced / aggressive / no_tunnel）
+├── launch/decision.launch.py ROS 原型装配，支持 profile 战术包与可选模拟状态输入
 ├── scripts/mock_world.py    循环演示当前意图的 ROS 状态发布器（diesel_mock_world）
 ├── include/diesel/decision/
 │   ├── types.hpp            内部快照、2027 裁判分通道观测、4 通道意图、mask、原因与参数

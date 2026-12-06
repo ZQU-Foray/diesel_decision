@@ -222,6 +222,8 @@ class DecisionNode : public rclcpp::Node {
         const auto window_ms = declare_parameter("failure_window_ms", 20000);
         const auto bypass_after =
             declare_parameter("tunnel_bypass_after_failures", 2);
+        tunnel_bypass_default_ =
+            declare_parameter("tunnel_bypass_default", false);
         if (retries < 0 || cooldown <= 0 || max_cooldown < cooldown ||
             window_ms <= 0 || bypass_after < 0) {
             throw std::invalid_argument("invalid failure recovery parameters");
@@ -627,7 +629,8 @@ class DecisionNode : public rclcpp::Node {
             }
             prev_life_state_ = world.robot_life_state;
         }
-        state_.tunnel_bypass_active = recovery_.should_bypass_tunnel();
+        state_.tunnel_bypass_active =
+            tunnel_bypass_default_ || recovery_.should_bypass_tunnel();
 
         const auto decision = run_decision(world, now_ms, state_, policy_);
         const auto mask = compute_action_mask(world, state_, now_ms, policy_);
@@ -700,6 +703,7 @@ class DecisionNode : public rclcpp::Node {
     DecisionState state_;
     FailureRecovery recovery_;
     DecisionTraceLogger trace_logger_;
+    bool tunnel_bypass_default_ = false;
     RobotLifeState prev_life_state_ = RobotLifeState::Unknown;
     PrototypeWorldMsg latest_;
     bool received_ = false;

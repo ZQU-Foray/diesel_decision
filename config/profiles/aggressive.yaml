@@ -1,0 +1,19 @@
+# 赛场战术包：积极前压（适用于控制度领先或敌方 1 号重装阵亡窗口，仍受安全门硬围栏约束）
+# 叠加在 config/decision.yaml 之上，仅覆盖关键战术参数。
+diesel_decision_node:
+  ros__parameters:
+    retreat_enter_hp_ratio: 0.25
+    retreat_exit_hp_ratio: 1.00
+    dynamic_defend_scoring_enabled: true
+    defend_reposition_interval_ms: 1500
+    defend_hurt_reposition_min_ms: 400
+    endgame_time_s: 20
+    # 前压半径略放宽但仍受对方补给禁区 R45 硬围栏限制。
+    short_pursue_max_radius_m: 3.2
+    short_pursue_min_hp_ratio: 0.45
+    short_pursue_min_ammo: 40
+    short_pursue_max_duration_ms: 6000
+    buffer_energy_eco_j: 20
+    heat_soft_margin: 35
+    conserve_ammo_threshold: 150
+    tunnel_bypass_default: false
