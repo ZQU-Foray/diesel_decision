@@ -7,6 +7,46 @@
 
 本机已按 `dev` 重新克隆当前依赖仓。接口 `752f8a4`、platform `467e9d1`、定位 `7f4d81a`、导航 `66c2e5a`、视觉后端 `b97bed6`、仿真 `33f692b`、workspace `71042b6`。旧名定位/导航/视觉/platform/接口 checkout 已移除，决策仓保留。该基线是源码审阅与接口评审基线；`diesel_ws/.repos` 当前 platform pin 仍是 `58e617f`，在维护者评审更新前，不能视为已锁定整机版本。
 
+## M1 跨仓接口诉求清单（2026-12-06 核对 2027 通信协议 V1.0.0 与各仓源码）
+
+以下诉求均基于对各依赖仓 `dev` 源码与《2027 通信协议 V1.0.0（20261029）》的逐项核查，供各模块 Owner 评审：
+
+### 1. 给 `diesel_interfaces`（X2 架构组）
+
+- **P0 裁判消息升版至 2027 V1.0.0**：当前 `README.md` 仍记录旧版 `V1.7.0 (20241225)`。3V3 哨兵依赖常规链路 9 条命令码，必须按原生频率分通道或保留独立源时间戳（禁止缓存 1 Hz 包后重打当前时间伪装新鲜）：
+  - 1 Hz：`0x0001`（比赛阶段与剩余秒数 `stage_remain_time`）、`0x0101`（`event_data_2` bit 16–27 三控制区 2-bit 激活与 2-bit 控制状态；**协议不下发 0–5 进度**）
+  - 3 Hz：`0x0003`（己方血量、`damage_difference`、双方 `control_degree`；常规串口无敌方血量）、`0x0204`（增益）、`0x0209`（RFID：bit 0 补给区、bit 13 中央区、隧道卡）
+  - 10 Hz：`0x0201`（`robot_id` 7/107、HP/上限、底盘/云台/发射机构 24V 输出）、`0x0202`（60 J `buffer_energy`、17mm 热量）、`0x0208`（750 `projectile_allowance_17mm`）
+  - 事件：`0x0206`（`armor_id`、扣血原因、命中序号与坐标）
+- **P0 `robolink.md`（v0.2 `CONTROL_SNAPSHOT` 0x20）底盘模式扩展**：决策器输出高层 `ChassisMode`（`Stop / AlignStraight / FastMove / SpinVariable / EcoSave`），建议按 §7.1 规则原地使用偏移 `46..47` 的 `reserved` 字段，由 MCU 结合 100 W / 60 J 功率闭环生成随机变速小陀螺；同时明确哨兵全自动状态对应的 `mode` 与 `flags` 组合（当前 `AUTO_NAV` 禁射击、`PATROL` 才同时放行底盘+云台+射击）。
+- **P0 `protocol/vision.yaml` 补齐 IFF 与决策→自瞄契约**：`TrackedTarget` 需增加明确敌我确认（`enemy_confirmed` / 阵营色）及机器人编号（1 重装 / 3 步兵 / 7 哨兵，避免误用 0–2 装甲板号）；新增 `AimPreference`（目标偏好与受击装甲板快转提示）与 `FirePolicy`（节流建议）。
+- **P1 正式决策接口冻结**：待 `foray_decision` M1 4 通道 `Decision` 与新 `WorldSnapshot` 离线验收后，反哺给 `diesel_interfaces` 冻结正式消息。
+
+### 2. 给 `diesel_platform`（L1/L2 平台组）
+
+- **P0 上位机 2027 裁判串口解析器**：实现 115200 bps 常规链路解析与 CRC 校验，按各命令码原生频率发布分通道业务消息，同时保留源/本机单调接收时间戳。
+- **P0 RoboLink v0.2 与急停/安全状态上报**：推进 `feat/robolink-v0.2` 与 MCU 对账，将 `SYSTEM_STATUS.safety_state`（急停/失联/遥控接管）上报决策安全门，并将 `ChassisMode` 与 `FirePolicy` 纳入下行执行器安全链。
+
+### 3. 给 `diesel_navigation`（L4 导航组）
+
+- **P0 导航任务句柄与终态契约**：当前 `ros/nav_node.cpp` 仅订阅 `goal_pose`，无目标 UUID、无 `NavStatus` / `NavError` 反馈及取消终态确认；需补齐 ROS Action/反馈契约，或继续维护进程内 `NavEngine` 适配并暴露动态障碍与区域表接口。
+- **P0 平滑换目标与动态障碍接入**：
+  - `NavEngine::set_goal()` 当前调用 `controller_.reset()` 强行清零速度；需新增保留速度历史的 `update_goal()`，支撑中央区内躲 42mm 微机动与短距前压平滑重规划；
+  - 接线 `diesel_localization` 的 `LocalizationState.pose_valid` 与 `DynamicObstacleArray` 写入动态代价层，实现隧道被堵时自动绕外路；
+  - 提供运行时动态开关 `tunnel` 区域表的接口（供决策在穿洞连续受阻时一键切绕外路）。
+- **P1 隧道实车净高核验**：`rmul_2027.regions.txt` 记录车高 243 mm vs 隧道净高 250 mm，且规则 §3.2.4 隧道卡位上方加铺一层地胶（余量约 5 mm）；需实车测量并保留配置级禁用隧道的开关。
+
+### 4. 给 `diesel_localization`（L3 定位组）
+
+- **P1 隧道退化与变速陀螺抗干扰边界**：现有 `LocalizationState.msg`（`pose_valid / confidence / age_sec / state`）与 `DynamicObstacleArray.msg` 契约已完备；需补充穿隧道退化与高速变速小陀螺场景的 `pose_valid` 稳定性与 `DEGRADED` 误差上界，供决策设定是否需要降速/关陀螺。
+
+### 5. 给 `diesel_vision_backend`（视觉后端组）
+
+- **P0 坐标系、时钟域与多目标适配**：
+  - 明确 `xyz_world`（当前为 MCU 开机零点云台世界系）到 `map` 场地坐标系的 TF 变换归属，决策只消费 `map` 坐标目标；
+  - 明确 `WorldSnapshotData.stamp_s`（单调秒）到 ROS 绝对时间与决策单调毫秒的换算契约；
+  - 扩展多目标轨迹，预留接收决策 `AimPreference` 与 `FirePolicy` 入口；`Lost / TempLost` 严格置无效，禁止复刷旧时间戳。
+
 ## 跨仓接口矩阵（工作稿，未冻结）
 
 | 数据流 | 当前源码事实 | 决策器需要的契约 | 验收/未决项 |

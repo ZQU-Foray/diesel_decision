@@ -2,6 +2,24 @@
 
 ## Decision
 
+Date: 2026-12-06
+
+Context: 结合《2027 RMUL 比赛规则手册 V1.0.0（20261015）》与《2027 通信协议 V1.0.0（20261029）》以及本机五个 `diesel_*` 仓源码审计，发现现有原型存在五处关键错配与赛场风险：(1) `0x0101` 为 1 Hz 且不下发 0–5 占领进度，现有 250 ms 统一超时会触发周期性误报 Hold；(2) `hysteresis.cpp` 在 `opening_enabled` 下绕开了 `decide(world, mask)` 统一策略层；(3) `FailureRecovery` 会话级累计 3 次永久 `RecoveryExhausted` 会导致整局变砖；(4) `Weak` 写死 Hold 未实现无敌冲补给区解虚弱闭环；(5) `OpeningCapture` 打断即回隧道入口、`DefendCentral` 站桩不躲 42mm、缺少剩余时间/控制度差/受击 DPS/多通道正交意图。此外用户评估过 421M 文本模型 `Jev/Laya` 与无独显 Ryzen 7840HS 平台的算力/模态匹配度。
+
+Decision: 用户拍板冻结 M1 重构方向并接受破坏性升级内部原型契约与测试：
+1. 在 `feat/rmul2027-m1-core` 分支推进 M1（先将 12-02 文档改动独立提交至 `feat/offline-decision-reasons`）；
+2. 保留 `BehaviorTree.CPP 4`，将 7 棵割裂小树重构为 1 棵 `ReactiveFallback` 主树（`sentry_main.xml`）+ Blackboard + 子技能树；
+3. 放弃 `Jev/Laya` 421M 文本模型，锁定“动态连续效用打分 + 区域候选点评分”为主力，M3 视轻仿真收益决定是否在同源 `ActionMask` 上接入轻量 Masked PPO/MLP；
+4. 保留 `decide(world, mask)` 统一签名，升级 `WorldSnapshot`（真实 2027 字段与分级看门狗）、4 通道正交 `Decision`（`NavIntent + ChassisMode + AimPolicy + FirePolicy`）、`PrototypeWorld/Decision.msg` 与全部离线测试；底盘变速小陀螺采用高层 `ChassisMode` 交由 MCU 功率闭环执行；
+5. 补给区回血与解虚弱统一采用“回满血（100%）再出山”；短距前压默认离中央区中心 ≤2.5 m、禁入对方补给禁区、单次 ≤5 s；M1 防守躲弹先使用 YAML 候选点集闭环，M2 再接 Costmap 动态评分；
+6. 同步在 `integration.md` 输出面向 `diesel_interfaces / diesel_platform / diesel_navigation / diesel_localization / diesel_vision_backend` 的源码核实接口诉求清单。
+
+Breaking Changes: `WorldSnapshot`、`Decision`、`DecisionConfig`、`Skill`、`DecisionReason`、`SkillExecutorConfig`、`FailureRecoveryConfig`、`PrototypeWorld.msg`、`PrototypeDecision.msg` 及行为树 XML 结构将在 M1 各逻辑单元中同步演进，调用方与消息使用者须重新构建。
+
+Validation: 本条为需求冻结与跨仓接口清单提交，尚未改动 C++ 运行代码；后续每完成一个代码单元执行 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 检查并交付 Ubuntu `colcon build` + `ctest` 复核。
+
+## Decision
+
 Date: 2026-12-02
 
 Context: 源码级接口审计发现定位健康契约有明确 pose_valid，但当前导航 ROS adapter 尚未接 localization TF 或任务 action/cancel feedback；视觉 wire schema 的绝对时间与后端单调时间不同，后端快照结构缺 schema 中 track id/target_class，且无 IFF。
