@@ -26,6 +26,8 @@ Validation: 本条为需求冻结与跨仓接口清单提交，尚未改动 C++ 
 
 2026-12-06 Commit 5 落地：将 7 棵割裂原型 XML 收束为单一 `behavior_trees/sentry_main.xml`（`ReactiveFallback` 主树 + 标量黑板端口 `{requested_skill}/{goal_frame}/{goal_x}/{goal_y}/{goal_yaw}` + 8 个 `_autoremap="true"` 子技能树，支持 Groot2 可视化）；`SkillExecutor` 补齐 `RecoverWeakness` 回满等待、开局按定位断点续行与 `TunnelBypassed` 绕外路、中央区离区自动拉回与多点躲 42mm 轮换、蓝方坐标自动中心对称镜像；修复 `DieselNavigationBackend` 位姿超时硬编码与运行中重发静态图误取消问题；同步升级 `PrototypeWorld/Decision.msg`、`decision_node.cpp`、`decision.yaml`、模拟脚本与全部 C++/Python 测试。全量 C++17 严检、XML 节点交叉校验、YAML 参数核对、ROS 消息字段核对与 Python 编译检查全部通过；待 Ubuntu 虚拟机执行 `colcon build`、`ctest`（预期 9 组）与两项 ROS 冒烟验收。
 
+2026-12-06 Ubuntu M1 首次联测反馈：`colcon build` 一次通过，`ctest` 8/9 通过、`ros_runtime_test.py` 返回 OK；仅 #7 `foray_all_skills_test` 在 `full HP after weakness clear must succeed` 失败。根因：无状态 `compute_action_mask` 与 `enforce_safety` 在 `hp_ratio == 1.0` 时提前屏蔽了 `RecoverWeakness`，导致 `SkillExecutor` 在 `WaitForWeaknessCleared` 收到满血帧返回 `SUCCESS` 前就把请求拦成了 `Hold`。修复：无状态前置放行与 `Retreat` 保持一致（`Alive && navigation_available`），继续由有状态 `compute_action_mask(world, state, ...)` 严格门控 `weakness_recovery_active`。
+
 ## Decision
 
 Date: 2026-12-02

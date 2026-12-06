@@ -56,10 +56,9 @@ ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
         return mask;
     }
 
-    // 无状态硬件/安全前置：允许执行器放行由战术层下发的虚弱回满与中央区技能。
-    mask.set(Skill::RecoverWeakness,
-             world.navigation_available &&
-                 world.hp_ratio < config.retreat_exit_hp_ratio);
+    // 无状态硬件/安全前置：与 Retreat 一致，放行导航可用的虚弱回满完成检查；
+    // 是否继续执行由有状态 mask（weakness_recovery_active）与 L5-a 裁决。
+    mask.set(Skill::RecoverWeakness, world.navigation_available);
     mask.set(Skill::Retreat, world.navigation_available);
 
     if (config.opening_enabled) {

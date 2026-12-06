@@ -86,14 +86,8 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
     case Skill::Patrol:
     case Skill::Retreat:
     case Skill::OpeningCapture:
-        if (!world.navigation_available) {
-            return safe_hold(DecisionReason::MaskedAction);
-        }
-        break;
     case Skill::RecoverWeakness:
-        if (!world.navigation_available ||
-            (!state.weakness_recovery_active &&
-             world.hp_ratio >= config.retreat_exit_hp_ratio)) {
+        if (!world.navigation_available) {
             return safe_hold(DecisionReason::MaskedAction);
         }
         break;
@@ -107,23 +101,29 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
             return safe_hold(DecisionReason::MaskedAction);
         }
         break;
-    case Skill::Pursue:
+    case Skill::Pursue: {
         if (!world.navigation_available || !world.enemy_visible ||
             !world.enemy_confirmed || world.ammo <= 0 ||
             world.hp_ratio <= config.retreat_hp_ratio) {
             return safe_hold(DecisionReason::MaskedAction);
         }
+        const bool pursue_expired =
+            state.short_pursue_active &&
+            (now_ms < state.short_pursue_started_ms ||
+             now_ms - state.short_pursue_started_ms >=
+                 config.short_pursue_max_duration_ms);
         if (config.opening_enabled &&
             (world.hp_ratio <= config.short_pursue_min_hp_ratio ||
              world.ammo < config.short_pursue_min_ammo ||
              !central_zone_usable(world.central_zone, now_ms,
                                   config.max_event_age_ms) ||
              !world.central_zone.controlled_by_ally ||
-             world.central_zone.enemy_activating ||
+             world.central_zone.enemy_activating || pursue_expired ||
              !short_pursue_target_safe(world, now_ms, config))) {
             return safe_hold(DecisionReason::MaskedAction);
         }
         break;
+    }
     case Skill::Count:
         return safe_hold(DecisionReason::MaskedAction);
     }
