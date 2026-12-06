@@ -10,8 +10,9 @@
 - [x] Commit 2：实现底盘缓冲能量滞回防抖（`eco_save_active` / `buffer_energy_eco_exit_j`）与 1 号重装 42mm 集火压制 + 单元测试 + YAML 同步
 - [x] Commit 3：升级 `diesel_battle_sim_cli` 支持中文场景战报、同种子对照（`--compare`）与黑匣子导出（`--dump-trace`）
 - [x] Commit 4：新增纯 Python 标准库黑匣子中文复盘脚本 `scripts/analyze_trace.py` 与 `test/test_analyze_trace.py`（接入 CI `pytest`）
-- [x] Commit 5：修复黑匣子时间轴暴露的出隧道禁陀螺 Bug、删除 `BattleSim` 硬编码 `0.70` 减伤偏置改用 0.35 s 弹道飞行位移判中、收窄节能滞回带至 `25 J → 32 J`
-- [ ] Ubuntu 全量构建、CTest 回归、对照战报验收与本机 `clang-format`/`ruff`/`pytest` 全绿
+- [x] Commit 5：修复黑匣子时间轴暴露的出隧道禁陀螺 Bug、删除 `BattleSim` 硬编码 `0.70` 减伤偏置改用 0.35 s 弹道飞行位移判中、收窄节能滞回带至 `25 J → 32 J`（`e236cc9`、`20f201f`）
+- [x] Ubuntu `~/foray_build/diesel_m2` 全量构建、`ctest` **12/12 PASS**（1.96 s）、去偏 40 局对照与 `scripts/analyze_trace.py` 中文复盘实跑通过（2026-12-06 用户截图确认）
+- [x] 本机 `clang-format --dry-run --Werror`（41 文件）、`ruff` 与纯 Python 复盘单测全部通过
 
 ## M2：动态防守评分、轻量 2D 对局仿真、黑匣子与战术包（2026-12-06 启动）
 
@@ -274,7 +275,7 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M2_5_IN_PROGRESS_DOCS_FROZEN
+M2_5_UBUNTU_VALIDATED_12_OF_12_READY_FOR_PR
 
 ## Before Snapshot
 

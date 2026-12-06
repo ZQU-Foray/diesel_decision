@@ -14,7 +14,7 @@ Decision: 在 `feat/rmul2027-m2-tuning` 分支推进 M2.5：
 
 Breaking Changes: 无破坏性变更；`buffer_energy_eco_exit_j` 与 `eco_save_active` 均提供向后兼容默认值。
 
-Validation: 首轮 Ubuntu 实跑（12/12 CTest）与黑匣子中文复盘（`analyze_trace.py`）直接暴露出三处重要工程事实：(1) 真实决策 `tactical_layer.cpp` 在 `OpeningCapture` 驶出隧道进入中央区后仍锁死 `AlignStraight` 禁小陀螺长达 65.8 秒，导致开局被 42mm 连续击退/击杀，已修复为仅在隧道走廊+0.35 m 缓冲带或无定位时禁陀螺；(2) `battle_sim.cpp` 原先存在 `if (enable_dynamic_defend) hit_prob *= 0.70` 循环论证偏置，已彻底删除并替换为「提前瞄准点 + 0.35 s 弹丸飞行延迟 + 落地真实位移距离」的开关无关物理判中；(3) 40 J 节能退出滞回带过宽导致无陀螺暴露偏长，已收窄为 `25 J 进 / 32 J 出` 且刚遭 42mm 重击高于硬底线时提前释放。复测待 Ubuntu 确认。
+Validation: 2026-12-06 经两轮 Ubuntu 实跑与黑匣子中文复盘完成闭环验证：首轮暴露三处工程事实并已全部整改：(1) 真实决策 `tactical_layer.cpp` 在 `OpeningCapture` 驶出隧道进入中央区后仍锁死 `AlignStraight` 禁小陀螺长达 65.8 秒，已修复为仅在隧道走廊+0.35 m 缓冲带或无定位时禁陀螺，修复后同种子单局 `AlignStraight` 降至 1.3 s、40 局平均阵亡从 2.73 降至 1.23；(2) `battle_sim.cpp` 原先存在 `if (enable_dynamic_defend) hit_prob *= 0.70` 循环论证偏置，已彻底删除并替换为「提前瞄准点 + 0.35 s 弹丸飞行延迟 + 落地真实位移距离」的开关无关物理判中，去偏后诚实确认在无障碍空旷圆圈内动态评分与静态 4 点轮换胜率持平（均 85%），其核心价值在于真实地图障碍/动态占位的 `CostQuery` 过滤；(3) 40 J 节能退出滞回带过宽导致无陀螺暴露偏长，已收窄为 `25 J 进 / 32 J 出` 且刚遭 42mm 重击高于硬底线时提前释放，去偏对照优于关闭滞回（控度差 +143.75 vs +121.10、阵亡 1.23 vs 1.43）。复测（`20f201f`）`ctest` 12/12 PASS（1.96 s）、`analyze_trace.py` 中文复盘正常，本机 `clang-format`/`ruff` 全绿通过。
 
 ## Decision
 
