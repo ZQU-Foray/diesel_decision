@@ -4,13 +4,13 @@
 import time
 
 import rclpy
-from foray_decision.msg import PrototypeWorld
+from diesel_decision.msg import PrototypeWorld
 from rclpy.node import Node
 
 
 class MockWorld(Node):
     def __init__(self):
-        super().__init__("foray_mock_world")
+        super().__init__("diesel_mock_world")
         self.publisher = self.create_publisher(
             PrototypeWorld, "/decision/prototype_world", 10
         )
@@ -42,7 +42,9 @@ class MockWorld(Node):
             message.hp_ratio = 1.0
         message.ammo = 0 if 16 <= elapsed < 19 else 750
         message.navigation_available = True
-        message.shooter_power_on = message.robot_life_state == PrototypeWorld.ROBOT_LIFE_ALIVE
+        message.shooter_power_on = (
+            message.robot_life_state == PrototypeWorld.ROBOT_LIFE_ALIVE
+        )
         message.chassis_power_on = True
         message.enemy_visible = message.enemy_confirmed = 3 <= elapsed < 6
         message.target_valid = message.enemy_visible

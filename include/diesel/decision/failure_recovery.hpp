@@ -1,12 +1,12 @@
 #pragma once
 
-#include "foray_decision/skill_executor.hpp"
+#include "diesel/decision/skill_executor.hpp"
 
 #include <array>
 #include <cstdint>
 #include <vector>
 
-namespace foray_decision {
+namespace diesel::decision {
 
 struct FailureRecoveryConfig {
     // 滑动时间窗内允许额外重试的次数（默认 2 次，即窗口内 3 轮失败后进入窗口退避）。
@@ -62,4 +62,4 @@ class FailureRecovery {
     bool tunnel_bypass_recommended_ = false;
 };
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

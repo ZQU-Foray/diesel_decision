@@ -1,6 +1,6 @@
-#include "foray_decision/mock_navigation.hpp"
+#include "diesel/decision/mock_navigation.hpp"
 
-namespace foray_decision {
+namespace diesel::decision {
 
 MockNavigation::MockNavigation(std::uint64_t cancel_delay_ms)
     : cancel_delay_ms_(cancel_delay_ms)
@@ -60,4 +60,4 @@ const std::vector<NavigationGoal> &MockNavigation::goals() const
     return goals_;
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

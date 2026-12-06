@@ -1,9 +1,9 @@
-#include "foray_decision/state_estimator.hpp"
+#include "diesel/decision/state_estimator.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-namespace foray_decision {
+namespace diesel::decision {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
@@ -361,4 +361,4 @@ void StateEstimator::update_geometry_and_buffs(WorldSnapshot &world,
         buff_fresh && world.hardware.cooling_buff > 0;
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

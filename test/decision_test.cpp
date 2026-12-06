@@ -1,10 +1,10 @@
-#include "foray_decision/decision.hpp"
+#include "diesel/decision/decision.hpp"
 
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 namespace {
 
@@ -331,10 +331,10 @@ int main()
         test_lifecycle_and_weakness_recovery();
         test_2027_dynamic_utility_and_short_pursue();
         test_reason_follows_winner_and_names();
-        std::cout << "foray_decision_test: PASS\n";
+        std::cout << "diesel_decision_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {
-        std::cerr << "foray_decision_test: FAIL: " << error.what() << '\n';
+        std::cerr << "diesel_decision_test: FAIL: " << error.what() << '\n';
         return 1;
     }
 }

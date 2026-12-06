@@ -1,10 +1,10 @@
-#include "foray_decision/decision.hpp"
+#include "diesel/decision/decision.hpp"
 
 #include <array>
 #include <cmath>
 #include <cstdlib>
 
-namespace foray_decision {
+namespace diesel::decision {
 namespace {
 
 // 残局判定：当距离终场 <= endgame_time_s 且控制度差在可争夺范围内，优先死守/抢中央区。
@@ -290,4 +290,4 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
     return out;
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

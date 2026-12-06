@@ -1,8 +1,8 @@
-#include "foray_decision/decision.hpp"
+#include "diesel/decision/decision.hpp"
 
 #include <cmath>
 
-namespace foray_decision {
+namespace diesel::decision {
 namespace {
 
 constexpr double kFullHpEps = 1e-6;
@@ -115,4 +115,4 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
     return approved;
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

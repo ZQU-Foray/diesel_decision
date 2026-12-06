@@ -1,14 +1,14 @@
 #pragma once
 
-#include "foray_decision/decision.hpp"
-#include "foray_decision/navigation.hpp"
+#include "diesel/decision/decision.hpp"
+#include "diesel/decision/navigation.hpp"
 
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-namespace foray_decision {
+namespace diesel::decision {
 
 enum class ExecutionPhase {
     Idle,
@@ -69,4 +69,4 @@ class SkillExecutor {
     std::unique_ptr<Impl> impl_;
 };
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

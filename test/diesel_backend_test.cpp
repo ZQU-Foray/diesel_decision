@@ -1,10 +1,10 @@
-#include "foray_decision/diesel_navigation_backend.hpp"
+#include "diesel/decision/diesel_navigation_backend.hpp"
 
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 int main()
 {

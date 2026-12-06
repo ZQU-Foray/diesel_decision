@@ -1,11 +1,11 @@
 #pragma once
 
-#include "foray_decision/navigation.hpp"
+#include "diesel/decision/navigation.hpp"
 #include "diesel/nav/costmap.hpp"
 #include "diesel/nav/nav_engine.hpp"
 #include "diesel/nav/params.hpp"
 
-namespace foray_decision {
+namespace diesel::decision {
 
 /// diesel_navigation 核心库的单线程适配器；地图与位姿由宿主提供。
 /// 每次 poll 后读取 command()，由宿主决定是否送到底盘。
@@ -49,4 +49,4 @@ class DieselNavigationBackend final : public NavigationBackend {
     bool has_pose_{false};
 };
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

@@ -1,9 +1,9 @@
-#include "foray_decision/decision.hpp"
-#include "foray_decision/state_estimator.hpp"
+#include "diesel/decision/decision.hpp"
+#include "diesel/decision/state_estimator.hpp"
 
 #include <cmath>
 
-namespace foray_decision {
+namespace diesel::decision {
 
 bool short_pursue_target_safe(const WorldSnapshot &world, std::uint64_t now_ms,
                               const DecisionConfig &config)
@@ -162,4 +162,4 @@ ActionMask compute_action_mask(const WorldSnapshot &world,
     return mask;
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

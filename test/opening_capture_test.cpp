@@ -1,12 +1,12 @@
-#include "foray_decision/decision.hpp"
-#include "foray_decision/mock_navigation.hpp"
-#include "foray_decision/skill_executor.hpp"
+#include "diesel/decision/decision.hpp"
+#include "diesel/decision/mock_navigation.hpp"
+#include "diesel/decision/skill_executor.hpp"
 
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 namespace {
 void check(bool ok, const char *message)

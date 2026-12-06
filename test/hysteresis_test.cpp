@@ -1,10 +1,10 @@
-#include "foray_decision/decision.hpp"
+#include "diesel/decision/decision.hpp"
 
 #include <iostream>
 #include <limits>
 #include <stdexcept>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 namespace {
 
@@ -224,10 +224,10 @@ int main()
         test_configuration_and_isolation();
         test_retreat_beats_custom_scores();
         test_weakness_and_lifecycle_resets();
-        std::cout << "foray_hysteresis_test: PASS\n";
+        std::cout << "diesel_hysteresis_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {
-        std::cerr << "foray_hysteresis_test: FAIL: " << error.what() << '\n';
+        std::cerr << "diesel_hysteresis_test: FAIL: " << error.what() << '\n';
         return 1;
     }
 }

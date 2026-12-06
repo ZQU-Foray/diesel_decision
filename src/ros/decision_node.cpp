@@ -1,10 +1,10 @@
-#include "foray_decision/decision.hpp"
-#include "foray_decision/failure_recovery.hpp"
-#include "foray_decision/mock_navigation.hpp"
-#include "foray_decision/msg/prototype_decision.hpp"
-#include "foray_decision/msg/prototype_world.hpp"
-#include "foray_decision/skill_executor.hpp"
-#include "foray_decision/state_estimator.hpp"
+#include "diesel/decision/decision.hpp"
+#include "diesel/decision/failure_recovery.hpp"
+#include "diesel/decision/mock_navigation.hpp"
+#include "diesel/decision/skill_executor.hpp"
+#include "diesel/decision/state_estimator.hpp"
+#include "diesel_decision/msg/prototype_decision.hpp"
+#include "diesel_decision/msg/prototype_world.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <chrono>
 #include <cmath>
@@ -12,14 +12,18 @@
 #include <limits>
 #include <rclcpp/rclcpp.hpp>
 #include <stdexcept>
-#ifdef FORAY_HAS_DIESEL
-#include "foray_decision/diesel_navigation_backend.hpp"
+#ifdef DIESEL_HAS_NAV_ENGINE
+#include "diesel/decision/diesel_navigation_backend.hpp"
 #include <geometry_msgs/msg/twist.hpp>
 #include <nav_msgs/msg/occupancy_grid.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #endif
 
-namespace foray_decision {
+namespace diesel::decision {
+
+using PrototypeDecisionMsg = diesel_decision::msg::PrototypeDecision;
+using PrototypeWorldMsg = diesel_decision::msg::PrototypeWorld;
+
 namespace {
 
 std::uint64_t steady_ms()
@@ -52,11 +56,11 @@ const char *phase_text(ExecutionPhase phase)
 MatchPhase match_phase_from_wire(std::uint8_t value)
 {
     switch (value) {
-    case msg::PrototypeWorld::MATCH_PHASE_PREPARATION:
+    case PrototypeWorldMsg::MATCH_PHASE_PREPARATION:
         return MatchPhase::Preparation;
-    case msg::PrototypeWorld::MATCH_PHASE_RUNNING:
+    case PrototypeWorldMsg::MATCH_PHASE_RUNNING:
         return MatchPhase::Running;
-    case msg::PrototypeWorld::MATCH_PHASE_ENDED:
+    case PrototypeWorldMsg::MATCH_PHASE_ENDED:
         return MatchPhase::Ended;
     default:
         return MatchPhase::Unknown;
@@ -66,11 +70,11 @@ MatchPhase match_phase_from_wire(std::uint8_t value)
 RobotLifeState robot_life_from_wire(std::uint8_t value)
 {
     switch (value) {
-    case msg::PrototypeWorld::ROBOT_LIFE_ALIVE:
+    case PrototypeWorldMsg::ROBOT_LIFE_ALIVE:
         return RobotLifeState::Alive;
-    case msg::PrototypeWorld::ROBOT_LIFE_DEAD:
+    case PrototypeWorldMsg::ROBOT_LIFE_DEAD:
         return RobotLifeState::Dead;
-    case msg::PrototypeWorld::ROBOT_LIFE_WEAK:
+    case PrototypeWorldMsg::ROBOT_LIFE_WEAK:
         return RobotLifeState::Weak;
     default:
         return RobotLifeState::Unknown;
@@ -80,11 +84,11 @@ RobotLifeState robot_life_from_wire(std::uint8_t value)
 ZoneActivation zone_activation_from_wire(std::uint8_t value)
 {
     switch (value) {
-    case msg::PrototypeWorld::ZONE_ACTIVATION_ALLY:
+    case PrototypeWorldMsg::ZONE_ACTIVATION_ALLY:
         return ZoneActivation::Ally;
-    case msg::PrototypeWorld::ZONE_ACTIVATION_ENEMY:
+    case PrototypeWorldMsg::ZONE_ACTIVATION_ENEMY:
         return ZoneActivation::Enemy;
-    case msg::PrototypeWorld::ZONE_ACTIVATION_BOTH:
+    case PrototypeWorldMsg::ZONE_ACTIVATION_BOTH:
         return ZoneActivation::Both;
     default:
         return ZoneActivation::None;
@@ -94,9 +98,9 @@ ZoneActivation zone_activation_from_wire(std::uint8_t value)
 ZoneControl zone_control_from_wire(std::uint8_t value)
 {
     switch (value) {
-    case msg::PrototypeWorld::ZONE_CONTROL_ALLY:
+    case PrototypeWorldMsg::ZONE_CONTROL_ALLY:
         return ZoneControl::Ally;
-    case msg::PrototypeWorld::ZONE_CONTROL_ENEMY:
+    case PrototypeWorldMsg::ZONE_CONTROL_ENEMY:
         return ZoneControl::Enemy;
     default:
         return ZoneControl::Neutral;
@@ -125,13 +129,13 @@ RectZone rect_from_param(const std::vector<double> &v, const char *name)
 /// - 启用 diesel 后端时订阅 `map`、`odom`，发布 `cmd_vel`。
 class DecisionNode : public rclcpp::Node {
   public:
-    DecisionNode() : Node("foray_decision_node")
+    DecisionNode() : Node("diesel_decision_node")
     {
         const auto backend = declare_parameter<std::string>("backend", "mock");
         if (backend != "mock" && backend != "diesel") {
             throw std::invalid_argument("backend must be mock or diesel");
         }
-#ifndef FORAY_HAS_DIESEL
+#ifndef DIESEL_HAS_NAV_ENGINE
         if (backend == "diesel") {
             throw std::invalid_argument("diesel backend was not built");
         }
@@ -288,7 +292,7 @@ class DecisionNode : public rclcpp::Node {
                 pose({defend_pts[i], defend_pts[i + 1], defend_pts[i + 2]}));
         }
 
-#ifdef FORAY_HAS_DIESEL
+#ifdef DIESEL_HAS_NAV_ENGINE
         use_diesel_ = backend == "diesel";
         if (use_diesel_) {
             const auto params_file =
@@ -402,21 +406,21 @@ class DecisionNode : public rclcpp::Node {
 #endif
 
         const auto default_tree =
-            ament_index_cpp::get_package_share_directory("foray_decision") +
+            ament_index_cpp::get_package_share_directory("diesel_decision") +
             "/behavior_trees/sentry_main.xml";
         NavigationBackend &backend_ref =
-#ifdef FORAY_HAS_DIESEL
+#ifdef DIESEL_HAS_NAV_ENGINE
             use_diesel_ ? static_cast<NavigationBackend &>(diesel_navigation_) :
 #endif
                         static_cast<NavigationBackend &>(navigation_);
         executor_ = std::make_unique<SkillExecutor>(
             backend_ref, config,
             declare_parameter<std::string>("tree_file", default_tree), policy_);
-        publisher_ = create_publisher<msg::PrototypeDecision>(
+        publisher_ = create_publisher<PrototypeDecisionMsg>(
             "/decision/prototype_status", 10);
-        subscriber_ = create_subscription<msg::PrototypeWorld>(
+        subscriber_ = create_subscription<PrototypeWorldMsg>(
             "/decision/prototype_world", rclcpp::QoS(1),
-            [this](msg::PrototypeWorld::ConstSharedPtr input) {
+            [this](PrototypeWorldMsg::ConstSharedPtr input) {
                 latest_ = *input;
                 received_ms_ = steady_ms();
                 received_ = true;
@@ -457,7 +461,7 @@ class DecisionNode : public rclcpp::Node {
         world.hp_ratio = latest_.hp_ratio;
         world.ammo = latest_.ammo;
         world.navigation_available = latest_.navigation_available;
-#ifdef FORAY_HAS_DIESEL
+#ifdef DIESEL_HAS_NAV_ENGINE
         if (use_diesel_) {
             world.navigation_available &= diesel_navigation_.ready(now_ms);
         }
@@ -578,7 +582,7 @@ class DecisionNode : public rclcpp::Node {
             world.robot_pose = NavigationGoal{"map", latest_.pose_x,
                                               latest_.pose_y, latest_.pose_yaw};
         }
-#ifdef FORAY_HAS_DIESEL
+#ifdef DIESEL_HAS_NAV_ENGINE
         else if (use_diesel_ && odom_pose_ &&
                  channel_fresh(true, odom_pose_ms_, now_ms,
                                policy_.max_pose_age_ms)) {
@@ -619,7 +623,7 @@ class DecisionNode : public rclcpp::Node {
         const auto decision = run_decision(world, now_ms, state_, policy_);
         const auto dispatch = recovery_.filter(decision, now_ms);
         const auto execution = executor_->tick(dispatch, world, now_ms);
-#ifdef FORAY_HAS_DIESEL
+#ifdef DIESEL_HAS_NAV_ENGINE
         if (use_diesel_) {
             const auto velocity = diesel_navigation_.command();
             geometry_msgs::msg::Twist command;
@@ -631,7 +635,7 @@ class DecisionNode : public rclcpp::Node {
 #endif
         recovery_.observe(execution, now_ms);
 
-        msg::PrototypeDecision output;
+        PrototypeDecisionMsg output;
         output.header.stamp = ros_now;
         output.skill = skill_name(decision.skill);
         output.effective_skill = skill_name(execution.requested);
@@ -654,7 +658,7 @@ class DecisionNode : public rclcpp::Node {
 
     // 执行器先于后端析构；当前模拟器不产生硬件运动。
     MockNavigation navigation_;
-#ifdef FORAY_HAS_DIESEL
+#ifdef DIESEL_HAS_NAV_ENGINE
     DieselNavigationBackend diesel_navigation_;
     bool use_diesel_ = false;
     std::optional<NavigationGoal> odom_pose_;
@@ -669,21 +673,21 @@ class DecisionNode : public rclcpp::Node {
     DecisionState state_;
     FailureRecovery recovery_;
     RobotLifeState prev_life_state_ = RobotLifeState::Unknown;
-    msg::PrototypeWorld latest_;
+    PrototypeWorldMsg latest_;
     bool received_ = false;
     std::uint64_t received_ms_ = 0;
-    rclcpp::Publisher<msg::PrototypeDecision>::SharedPtr publisher_;
-    rclcpp::Subscription<msg::PrototypeWorld>::SharedPtr subscriber_;
+    rclcpp::Publisher<PrototypeDecisionMsg>::SharedPtr publisher_;
+    rclcpp::Subscription<PrototypeWorldMsg>::SharedPtr subscriber_;
     rclcpp::TimerBase::SharedPtr timer_;
 };
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision
 
 int main(int argc, char **argv)
 {
     rclcpp::init(argc, argv);
     try {
-        rclcpp::spin(std::make_shared<foray_decision::DecisionNode>());
+        rclcpp::spin(std::make_shared<diesel::decision::DecisionNode>());
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         rclcpp::shutdown();

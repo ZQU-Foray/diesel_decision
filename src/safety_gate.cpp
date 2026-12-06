@@ -1,8 +1,8 @@
-#include "foray_decision/decision.hpp"
+#include "diesel/decision/decision.hpp"
 
 #include <cmath>
 
-namespace foray_decision {
+namespace diesel::decision {
 namespace {
 
 Decision safe_hold(DecisionReason reason)
@@ -161,4 +161,4 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
     return approved;
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

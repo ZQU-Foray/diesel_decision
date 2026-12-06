@@ -1,10 +1,10 @@
-#include "foray_decision/mock_navigation.hpp"
-#include "foray_decision/skill_executor.hpp"
+#include "diesel/decision/mock_navigation.hpp"
+#include "diesel/decision/skill_executor.hpp"
 
 #include <iostream>
 #include <stdexcept>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 namespace {
 
@@ -202,10 +202,10 @@ int main(int argc, char **argv)
         test_cancel_timeout_blocks_goals(xml);
         test_safety_and_unsupported(xml);
         test_rejection_and_bad_config(xml);
-        std::cout << "foray_patrol_test: PASS\n";
+        std::cout << "diesel_patrol_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {
-        std::cerr << "foray_patrol_test: FAIL: " << error.what() << '\n';
+        std::cerr << "diesel_patrol_test: FAIL: " << error.what() << '\n';
         return 1;
     }
 }

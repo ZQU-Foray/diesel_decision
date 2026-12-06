@@ -1,6 +1,6 @@
-#include "foray_decision/decision.hpp"
+#include "diesel/decision/decision.hpp"
 
-namespace foray_decision {
+namespace diesel::decision {
 
 Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
                       const DecisionConfig &config)
@@ -11,4 +11,4 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
     return enforce_safety(world, mask, candidate, now_ms, config);
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

@@ -1,16 +1,16 @@
-#include "foray_decision/mock_navigation.hpp"
-#include "foray_decision/skill_executor.hpp"
+#include "diesel/decision/mock_navigation.hpp"
+#include "diesel/decision/skill_executor.hpp"
 
 #include <iostream>
 #include <stdexcept>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 int main(int argc, char **argv)
 {
     if (argc != 2) {
         std::cerr
-            << "Usage: foray_patrol_demo /absolute/path/sentry_main.xml\n";
+            << "Usage: diesel_patrol_demo /absolute/path/sentry_main.xml\n";
         return 1;
     }
     try {

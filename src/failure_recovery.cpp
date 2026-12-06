@@ -1,10 +1,10 @@
-#include "foray_decision/failure_recovery.hpp"
+#include "diesel/decision/failure_recovery.hpp"
 
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
 
-namespace foray_decision {
+namespace diesel::decision {
 namespace {
 
 // 指数退避最大移位次数：cooldown_ms * 2^3 = 8x，受 max_cooldown_ms 封顶。
@@ -170,4 +170,4 @@ void FailureRecovery::notify_reset(bool new_match)
     }
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

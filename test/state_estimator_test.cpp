@@ -1,10 +1,10 @@
-#include "foray_decision/state_estimator.hpp"
+#include "diesel/decision/state_estimator.hpp"
 
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 namespace {
 
@@ -225,10 +225,10 @@ int main()
         test_weakness_lifecycle();
         test_central_progress_estimator();
         test_hurt_dps_and_tunnel_detection();
-        std::cout << "foray_state_estimator_test: PASS\n";
+        std::cout << "diesel_state_estimator_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {
-        std::cerr << "foray_state_estimator_test: FAIL: " << error.what()
+        std::cerr << "diesel_state_estimator_test: FAIL: " << error.what()
                   << '\n';
         return 1;
     }

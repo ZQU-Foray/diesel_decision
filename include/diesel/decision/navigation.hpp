@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-namespace foray_decision {
+namespace diesel::decision {
 
 /// 地图导航目标；坐标单位为米，偏航角单位为弧度。
 struct NavigationGoal {
@@ -40,4 +40,4 @@ inline bool navigation_busy(NavigationStatus status)
            status == NavigationStatus::Canceling;
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

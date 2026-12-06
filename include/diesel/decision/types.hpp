@@ -1,13 +1,13 @@
 #pragma once
 
-#include "foray_decision/navigation.hpp"
+#include "diesel/decision/navigation.hpp"
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 
-namespace foray_decision {
+namespace diesel::decision {
 
 // 当前类型面向 2027 RMUL 3V3 哨兵决策重构（M1）；正式跨仓契约由
 // diesel_interfaces 冻结后在边界适配。
@@ -511,4 +511,4 @@ struct DecisionState {
     std::uint64_t short_pursue_started_ms = 0;
 };
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

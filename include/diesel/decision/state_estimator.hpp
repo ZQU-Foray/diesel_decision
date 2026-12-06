@@ -1,11 +1,11 @@
 #pragma once
 
-#include "foray_decision/types.hpp"
+#include "diesel/decision/types.hpp"
 
 #include <cstdint>
 #include <vector>
 
-namespace foray_decision {
+namespace diesel::decision {
 
 /// 根据 2027 通信协议附录二（79 页）识别红蓝方：7=红哨兵，107=蓝哨兵。
 TeamSide team_side_from_robot_id(std::uint8_t robot_id);
@@ -80,4 +80,4 @@ class StateEstimator {
     std::vector<HurtRecord> hurt_window_;
 };
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

@@ -1,11 +1,11 @@
 #pragma once
 
-#include "foray_decision/navigation.hpp"
+#include "diesel/decision/navigation.hpp"
 
 #include <deque>
 #include <vector>
 
-namespace foray_decision {
+namespace diesel::decision {
 
 enum class MockOutcome { Succeed, Fail, NeverFinish, Reject };
 
@@ -37,4 +37,4 @@ class MockNavigation : public NavigationBackend {
     std::size_t cancel_count_ = 0;
 };
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

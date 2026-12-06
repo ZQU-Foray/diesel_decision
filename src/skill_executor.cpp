@@ -1,5 +1,5 @@
-#include "foray_decision/skill_executor.hpp"
-#include "foray_decision/state_estimator.hpp"
+#include "diesel/decision/skill_executor.hpp"
+#include "diesel/decision/state_estimator.hpp"
 
 #include <behaviortree_cpp/action_node.h>
 #include <behaviortree_cpp/bt_factory.h>
@@ -12,7 +12,7 @@
 #include <string>
 #include <utility>
 
-namespace foray_decision {
+namespace diesel::decision {
 namespace {
 
 constexpr double kFullHpEps = 1e-6;
@@ -823,4 +823,4 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
                                                       : "skill_running");
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

@@ -11,19 +11,19 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    share = get_package_share_directory("foray_decision")
+    share = get_package_share_directory("diesel_decision")
     return LaunchDescription(
         [
             DeclareLaunchArgument("mock_inputs", default_value="false"),
             Node(
-                package="foray_decision",
-                executable="foray_decision_node",
+                package="diesel_decision",
+                executable="diesel_decision_node",
                 output="screen",
                 parameters=[os.path.join(share, "config", "decision.yaml")],
             ),
             Node(
-                package="foray_decision",
-                executable="foray_mock_world",
+                package="diesel_decision",
+                executable="diesel_mock_world",
                 output="screen",
                 condition=IfCondition(LaunchConfiguration("mock_inputs")),
             ),

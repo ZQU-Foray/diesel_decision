@@ -1,10 +1,10 @@
-#include "foray_decision/failure_recovery.hpp"
-#include "foray_decision/mock_navigation.hpp"
+#include "diesel/decision/failure_recovery.hpp"
+#include "diesel/decision/mock_navigation.hpp"
 
 #include <iostream>
 #include <stdexcept>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 namespace {
 
@@ -201,7 +201,7 @@ int main(int argc, char **argv)
         test_sliding_window_and_backoff();
         test_tunnel_bypass_and_lifecycle_reset();
         test_executor_loop_and_cancel_barrier(argv[1]);
-        std::cout << "foray_failure_recovery_test: PASS\n";
+        std::cout << "diesel_failure_recovery_test: PASS\n";
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

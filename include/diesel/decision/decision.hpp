@@ -2,9 +2,9 @@
 
 #include <cstdint>
 
-#include "foray_decision/types.hpp"
+#include "diesel/decision/types.hpp"
 
-namespace foray_decision {
+namespace diesel::decision {
 
 // L5-b：计算当前可用技能集合（无状态重载，保持向后兼容）。
 ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
@@ -51,4 +51,4 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
 Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
                       DecisionState &state, const DecisionConfig &config = {});
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision

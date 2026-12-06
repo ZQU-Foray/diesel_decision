@@ -1,8 +1,8 @@
-#include "foray_decision/decision.hpp"
+#include "diesel/decision/decision.hpp"
 
 #include <iostream>
 
-using namespace foray_decision;
+using namespace diesel::decision;
 
 namespace {
 

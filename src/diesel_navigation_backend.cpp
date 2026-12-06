@@ -1,10 +1,10 @@
-#include "foray_decision/diesel_navigation_backend.hpp"
+#include "diesel/decision/diesel_navigation_backend.hpp"
 
 #include <cmath>
 #include <string>
 #include <utility>
 
-namespace foray_decision {
+namespace diesel::decision {
 
 bool DieselNavigationBackend::configure(
     const diesel::nav::NavParams &params,
@@ -125,4 +125,4 @@ void DieselNavigationBackend::cancel(std::uint64_t)
     status_ = NavigationStatus::Canceled;
 }
 
-} // 命名空间 foray_decision
+} // 命名空间 diesel::decision
