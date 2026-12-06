@@ -15,7 +15,7 @@ Decision: 用户确认合入 `dev` 前执行全仓 `diesel_decision` 命名同�
 
 Breaking Changes: ROS 2 包名（`foray_decision` → `diesel_decision`）、头文件路径（`foray_decision/*.hpp` → `diesel/decision/*.hpp`）、C++ 命名空间（`foray_decision` → `diesel::decision`）、CMake 选项/目标/导出命名空间（`FORAY_BUILD_*` → `DIESEL_BUILD_*`，`foray_decision::` → `diesel_decision::`）、节点与参数 YAML 根键（`foray_decision_node` → `diesel_decision_node`、`foray_mock_world` → `diesel_mock_world`）以及冒烟脚本路径全部变更；调用方与下游工作空间须全新构建并更新引用。
 
-Validation: 本机已完成全部 22 个 C++ 源文件/示例/测试的 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查，以及 XML/YAML/ROS 消息/Python 编译/命名卫生自动化交叉校验；Ubuntu `colcon build`、`ctest`（9/9）、两项 ROS 冒烟与 `clang-format` / `ruff` / `black` 校验待用户执行确认。
+Validation: 本机已完成全部 22 个 C++ 源文件/示例/测试的 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查、XML/YAML/ROS 消息/Python/命名卫生交叉校验，以及 `clang-format --dry-run --Werror` / `ruff check .` / `black --check --diff .` 全部通过；2026-12-06 用户已在 Ubuntu ROS 2 Jazzy 全新目录 `~/foray_build/diesel_m1` 确认 `colcon build`、`ctest`（9/9）及 `smoke_ros_runtime.py` / `smoke_diesel_ros_runtime.py` 全部通过。
 
 ## Decision
 

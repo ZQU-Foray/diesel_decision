@@ -77,10 +77,9 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 > python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/smoke_diesel_ros_runtime.py
 > ```
 >
-> **M1 验证状态（2026-12-06）**：迁移前提交 `b8aa42f` 已在 Ubuntu ROS 2 Jazzy `~/foray_build/m1`
-> 通过 `colcon build`、`ctest` 9/9 及两项 ROS 隔离域冒烟；完成 `diesel_decision` 仓内重命名与 CI 对齐后，
-> 本机已完成全量 22 个 C++ 源文件 GCC 15 语法严检与静态交叉校验，待 Ubuntu `~/foray_build/diesel_m1`
-> 复测与 `clang-format` / `ruff` / `black` 核验后合入 `dev`。
+> **M1 验证状态（2026-12-06）**：完成 `diesel_decision` 仓内重命名与 CI 对齐后，已在 Ubuntu ROS 2 Jazzy
+> 全新目录 `~/foray_build/diesel_m1` 通过 `colcon build`、`ctest` 9/9 及 `smoke_ros_runtime.py` /
+> `smoke_diesel_ros_runtime.py` 两项隔离域冒烟（用户确认），并在本机通过 `clang-format` / `ruff` / `black` 格式检查。
 > 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
 
 ## 当前参赛范围与规则基线（2026-11-01）
