@@ -18,6 +18,8 @@ Breaking Changes: `WorldSnapshot`、`Decision`、`DecisionConfig`、`Skill`、`D
 
 Validation: 本条为需求冻结与跨仓接口清单提交，尚未改动 C++ 运行代码；后续每完成一个代码单元执行 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 检查并交付 Ubuntu `colcon build` + `ctest` 复核。
 
+2026-12-06 Commit 2 落地：`types.hpp` 新增 4 通道正交意图（`ChassisMode / AimPolicy / FirePolicy`）、2027 真实协议分通道观测与分级看门狗参数（1 Hz=2200 ms、3 Hz=1000 ms、10 Hz=400 ms、定位=250 ms）；新增 `state_estimator` 实现红蓝方中心对称镜像、复活虚弱 30 s 无敌推导机、中央区 0–5 进度积分校准与 42mm 受击 DPS 估计，并新增 `foray_state_estimator_test`。全部 21 个 C++ 源文件/测试通过 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查；运行时 `ctest` 待 Ubuntu 执行。
+
 ## Decision
 
 Date: 2026-12-02

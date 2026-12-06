@@ -49,7 +49,8 @@ Decision decide(const WorldSnapshot &world, const ActionMask &mask,
         case Skill::OpeningCapture:
         case Skill::DefendCentral:
         case Skill::RecaptureCentral:
-            break; // 开局任务由有状态入口选择，不进入通用效用评分。
+        case Skill::RecoverWeakness:
+            break; // 赛季任务在 Commit 3 统一收编进 L5-a。
         case Skill::Count:
             break;
         }

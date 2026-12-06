@@ -6,35 +6,15 @@ using namespace foray_decision;
 
 namespace {
 
-const char *skill_name(Skill skill)
-{
-    switch (skill) {
-    case Skill::Hold:
-        return "Hold";
-    case Skill::Patrol:
-        return "Patrol";
-    case Skill::Pursue:
-        return "Pursue";
-    case Skill::Retreat:
-        return "Retreat";
-    case Skill::OpeningCapture:
-        return "OpeningCapture";
-    case Skill::DefendCentral:
-        return "DefendCentral";
-    case Skill::RecaptureCentral:
-        return "RecaptureCentral";
-    case Skill::Count:
-        return "Invalid";
-    }
-    return "Invalid";
-}
-
 void show(const char *scene, const WorldSnapshot &world)
 {
     constexpr std::uint64_t now_ms = 1000;
     const Decision decision = run_decision(world, now_ms);
     std::cout << scene << ": " << skill_name(decision.skill)
-              << " | reason=" << decision_reason_name(decision.reason) << '\n';
+              << " | reason=" << decision_reason_name(decision.reason)
+              << " | chassis=" << chassis_mode_name(decision.chassis_mode)
+              << " | aim=" << aim_policy_name(decision.aim_policy)
+              << " | fire=" << fire_policy_name(decision.fire_policy) << '\n';
 }
 
 } // 匿名命名空间

@@ -27,6 +27,7 @@ add_library(foray_decision_core
     src/hysteresis.cpp
     src/safety_gate.cpp
     src/skill_layer.cpp
+    src/state_estimator.cpp
     src/tactical_layer.cpp
 )
 target_compile_features(foray_decision_core PUBLIC cxx_std_17)
@@ -75,6 +76,9 @@ if(BUILD_TESTING)
     add_executable(foray_hysteresis_test test/hysteresis_test.cpp)
     target_link_libraries(foray_hysteresis_test PRIVATE foray_decision_core)
     add_test(NAME foray_hysteresis_test COMMAND foray_hysteresis_test)
+    add_executable(foray_state_estimator_test test/state_estimator_test.cpp)
+    target_link_libraries(foray_state_estimator_test PRIVATE foray_decision_core)
+    add_test(NAME foray_state_estimator_test COMMAND foray_state_estimator_test)
 endif()
 
 if(FORAY_BUILD_SKILLS)

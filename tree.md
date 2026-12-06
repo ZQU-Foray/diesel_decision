@@ -21,7 +21,8 @@
 ├── launch/decision.launch.py ROS 原型装配，可选模拟状态输入
 ├── scripts/mock_world.py   循环演示当前意图的 ROS 状态发布器
 ├── include/foray_decision/
-│   ├── types.hpp           内部快照、比赛/生命状态、mask、意图、原因与参数
+│   ├── types.hpp           内部快照、2027裁判分通道观测、4通道意图、mask、原因与参数
+│   ├── state_estimator.hpp 红蓝自动镜像、复活虚弱推导、中央区进度与受击DPS估计器
 │   ├── decision.hpp        三层函数与组合入口声明
 │   ├── navigation.hpp      非阻塞导航契约与坐标单位
 │   ├── mock_navigation.hpp 模拟导航反馈接口
@@ -39,6 +40,7 @@
 │   ├── skill_layer.cpp     L5-b：动作前置条件、生命周期权限与 mask
 │   ├── tactical_layer.cpp  L5-a：规则效用打分与获胜原因
 │   ├── safety_gate.cpp     L5-c：基础安全与生命周期独立复核
+│   ├── state_estimator.cpp 2027态势估计器：红蓝镜像、虚弱/进度/受击压力推导
 │   ├── decision_engine.cpp 无状态三层调用顺序
 │   ├── hysteresis.cpp      有状态撤退滞回与异常保护
 │   ├── mock_navigation.cpp 可控时延、失败与取消反馈
@@ -51,6 +53,7 @@
 │   └── patrol_demo.cpp     从巡逻到低血量取消的模拟演示
 ├── test/
 │   ├── decision_test.cpp   原因、生命周期权限与安全门绕过测试
+│   ├── state_estimator_test.cpp 红蓝镜像、虚弱推导、中央区进度与受击DPS测试
 │   ├── hysteresis_test.cpp 滞回边界、生命周期重置与状态隔离测试
 │   ├── patrol_test.cpp     导航反馈、有限重试、取消与调度测试
 │   ├── all_skills_test.cpp 当前技能、目标失效与恢复测试
