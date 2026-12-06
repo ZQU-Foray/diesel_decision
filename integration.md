@@ -20,7 +20,7 @@
   - 事件：`0x0206`（`armor_id`、扣血原因、命中序号与坐标）
 - **P0 `robolink.md`（v0.2 `CONTROL_SNAPSHOT` 0x20）底盘模式扩展**：决策器输出高层 `ChassisMode`（`Stop / AlignStraight / FastMove / SpinVariable / EcoSave`），建议按 §7.1 规则原地使用偏移 `46..47` 的 `reserved` 字段，由 MCU 结合 100 W / 60 J 功率闭环生成随机变速小陀螺；同时明确哨兵全自动状态对应的 `mode` 与 `flags` 组合（当前 `AUTO_NAV` 禁射击、`PATROL` 才同时放行底盘+云台+射击）。
 - **P0 `protocol/vision.yaml` 补齐 IFF 与决策→自瞄契约**：`TrackedTarget` 需增加明确敌我确认（`enemy_confirmed` / 阵营色）及机器人编号（1 重装 / 3 步兵 / 7 哨兵，避免误用 0–2 装甲板号）；新增 `AimPreference`（目标偏好与受击装甲板快转提示）与 `FirePolicy`（节流建议）。
-- **P1 正式决策接口冻结**：待 `foray_decision` M1 4 通道 `Decision` 与新 `WorldSnapshot` 离线验收后，反哺给 `diesel_interfaces` 冻结正式消息。
+- **P1 正式决策接口冻结**：待 `diesel_decision` M1 4 通道 `Decision` 与新 `WorldSnapshot` 离线验收后，反哺给 `diesel_interfaces` 冻结正式消息。
 
 ### 2. 给 `diesel_platform`（L1/L2 平台组）
 

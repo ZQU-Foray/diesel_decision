@@ -14,6 +14,11 @@
 - [x] Commit 5：重构单一 `ReactiveFallback` 主行为树（`sentry_main.xml` + Blackboard）、开局断点续行、圈内躲弹、ROS 原型节点与全量测试
 - [x] 修复 `RecoverWeakness` 满血完成帧门控（`b8aa42f`）
 - [x] Ubuntu 虚拟机执行 `colcon build` + 全量 `ctest`（9/9 PASS）+ `ros_runtime_test.py`（OK）+ `diesel_ros_runtime_test.py`（PASS）（2026-12-06 用户确认）
+- [x] 切换 `origin` 至 `ZQU-Foray/diesel_decision.git` 并无冲突合并 `origin/dev`（`490fde0`，同步 `.diesel-layer`）
+- [x] 全仓命名迁移至 `diesel_decision`（`include/diesel/decision/`、`diesel::decision`、`DIESEL_BUILD_*`、`diesel_decision_node`、`diesel_mock_world`、`package.xml` Apache-2.0），通过 22 个 C++ 源文件 GCC 15 严检（`c338ecc`）
+- [x] 重命名 ROS 冒烟脚本为 `test/smoke_ros_runtime.py` 与 `test/smoke_diesel_ros_runtime.py` 并同步 `.github/workflows/*.yml` 与项目文档
+- [ ] Ubuntu `~/foray_build/diesel_m1` 复测 `colcon build` + `ctest`（9/9）+ 两项冒烟脚本 + `clang-format` / `ruff` / `black` CI 格式核验
+- [ ] 推送分支并发起指向 `dev` 的 PR
 
 ## 系统集成计划启动（2026-12-02）
 
@@ -243,7 +248,7 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M1_UBUNTU_VALIDATED_READY_FOR_M2
+M1_RENAMED_TO_DIESEL_AWAITING_UBUNTU_VERIFY
 
 ## Before Snapshot
 

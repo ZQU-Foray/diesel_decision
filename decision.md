@@ -4,6 +4,23 @@
 
 Date: 2026-12-06
 
+Context: 组织仓库已统一更名为 `diesel_*`（`ZQU-Foray/diesel_decision` 的 `dev` 分支已合入 PR #1 `490fde0`，将 `.foray-layer` 改为 `.diesel-layer`），同时兄弟仓 `diesel_navigation` 采用 `include/diesel/nav/*.hpp`、`namespace diesel::nav`、`Apache-2.0` 许可及 `smoke_*.py` 冒烟脚本命名。原 `test/ros_runtime_test.py` 与 `test/diesel_ros_runtime_test.py` 命名会触发 `.github/workflows/ci.yml` 中无 ROS 环境的 `test-python`（`pytest -v`）作业导入 `rclpy` 失败。
+
+Decision: 用户确认合入 `dev` 前执行全仓 `diesel_decision` 命名同步与 CI 阻碍项修复：
+1. 将本地 `origin` 指向 `https://github.com/ZQU-Foray/diesel_decision.git` 并无冲突合并 `origin/dev`（`490fde0`），保留组织名 `ZQU-Foray` 与文档仓名 `foray_docs`；
+2. 采用与 `diesel_navigation` 一致的主流命名规范：ROS 包名与 CMake 项目改为 `diesel_decision`，头文件迁至 `include/diesel/decision/*.hpp`，C++ 命名空间改为 `diesel::decision`，CMake 开关与导出目标改为 `DIESEL_BUILD_SKILLS`、`DIESEL_BUILD_ROS`、`diesel_decision_core`、`diesel_decision_skills`、`diesel_decision_nav_core`、`diesel_decision_nav_backend`、`diesel_decision::`、`diesel_decision_node`、`diesel_mock_world`；
+3. 更新 `package.xml` 维护者为 `YL808925 <2455356265@qq.com>`、许可证为 `Apache-2.0`；
+4. 将两个 ROS 冒烟脚本重命名为 `test/smoke_ros_runtime.py` 与 `test/smoke_diesel_ros_runtime.py`（并将 `os.environ` 移入 `main()` 消除 `ruff` E402），同步更新 `.github/workflows/skills.yml` 与 `.github/workflows/ros-runtime.yml`；
+5. 本地执行全部静态校验后，交由用户在 Ubuntu `~/foray_build/diesel_m1` 完成全量 `colcon build`、`ctest`、两项冒烟及 `clang-format` / `ruff` / `black` 校验后再推送并发起目标为 `dev` 的 PR。
+
+Breaking Changes: ROS 2 包名（`foray_decision` → `diesel_decision`）、头文件路径（`foray_decision/*.hpp` → `diesel/decision/*.hpp`）、C++ 命名空间（`foray_decision` → `diesel::decision`）、CMake 选项/目标/导出命名空间（`FORAY_BUILD_*` → `DIESEL_BUILD_*`，`foray_decision::` → `diesel_decision::`）、节点与参数 YAML 根键（`foray_decision_node` → `diesel_decision_node`、`foray_mock_world` → `diesel_mock_world`）以及冒烟脚本路径全部变更；调用方与下游工作空间须全新构建并更新引用。
+
+Validation: 本机已完成全部 22 个 C++ 源文件/示例/测试的 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查，以及 XML/YAML/ROS 消息/Python 编译/命名卫生自动化交叉校验；Ubuntu `colcon build`、`ctest`（9/9）、两项 ROS 冒烟与 `clang-format` / `ruff` / `black` 校验待用户执行确认。
+
+## Decision
+
+Date: 2026-12-06
+
 Context: 结合《2027 RMUL 比赛规则手册 V1.0.0（20261015）》与《2027 通信协议 V1.0.0（20261029）》以及本机五个 `diesel_*` 仓源码审计，发现现有原型存在五处关键错配与赛场风险：(1) `0x0101` 为 1 Hz 且不下发 0–5 占领进度，现有 250 ms 统一超时会触发周期性误报 Hold；(2) `hysteresis.cpp` 在 `opening_enabled` 下绕开了 `decide(world, mask)` 统一策略层；(3) `FailureRecovery` 会话级累计 3 次永久 `RecoveryExhausted` 会导致整局变砖；(4) `Weak` 写死 Hold 未实现无敌冲补给区解虚弱闭环；(5) `OpeningCapture` 打断即回隧道入口、`DefendCentral` 站桩不躲 42mm、缺少剩余时间/控制度差/受击 DPS/多通道正交意图。此外用户评估过 421M 文本模型 `Jev/Laya` 与无独显 Ryzen 7840HS 平台的算力/模态匹配度。
 
 Decision: 用户拍板冻结 M1 重构方向并接受破坏性升级内部原型契约与测试：

@@ -6,17 +6,17 @@ import time
 import unittest
 
 import rclpy
-from foray_decision.msg import PrototypeDecision, PrototypeWorld
+from diesel_decision.msg import PrototypeDecision, PrototypeWorld
 from rclpy.duration import Duration
 from rclpy.node import Node
 
 
-class RosRuntimeTest(unittest.TestCase):
+class RosRuntimeSmokeTest(unittest.TestCase):
     def test_runtime(self):
         # 在创建上下文前设置测试域，子进程继承；允许调用者显式覆盖。
         os.environ.setdefault("ROS_DOMAIN_ID", "173")
         rclpy.init()
-        node = Node("decision_runtime_test")
+        node = Node("diesel_decision_runtime_smoke")
         received = []
         publisher = node.create_publisher(
             PrototypeWorld, "/decision/prototype_world", 10
@@ -25,7 +25,7 @@ class RosRuntimeTest(unittest.TestCase):
             PrototypeDecision, "/decision/prototype_status", received.append, 10
         )
         process = subprocess.Popen(
-            ["ros2", "run", "foray_decision", "foray_decision_node"]
+            ["ros2", "run", "diesel_decision", "diesel_decision_node"]
         )
 
         def wait_for(predicate, mode=None):

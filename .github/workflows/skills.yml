@@ -19,10 +19,10 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/jazzy/setup.bash
-          cmake -S . -B /tmp/foray-skills-build -DFORAY_BUILD_SKILLS=ON
-          cmake --build /tmp/foray-skills-build -j2
+          cmake -S . -B /tmp/diesel-skills-build -DDIESEL_BUILD_SKILLS=ON
+          cmake --build /tmp/diesel-skills-build -j2
       - name: 运行全部离线测试
         shell: bash
         run: |
           source /opt/ros/jazzy/setup.bash
-          ctest --test-dir /tmp/foray-skills-build --output-on-failure
+          ctest --test-dir /tmp/diesel-skills-build --output-on-failure

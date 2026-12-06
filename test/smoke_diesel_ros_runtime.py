@@ -7,12 +7,8 @@ import tempfile
 import time
 from pathlib import Path
 
-# 固定隔离域并限制为本机，避免模拟速度话题进入实车网络。
-os.environ["ROS_DOMAIN_ID"] = "174"
-os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] = "LOCALHOST"
-
 import rclpy
-from foray_decision.msg import PrototypeDecision, PrototypeWorld
+from diesel_decision.msg import PrototypeDecision, PrototypeWorld
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.node import Node
@@ -20,6 +16,10 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 
 def main():
+    # 固定隔离域并限制为本机，避免模拟速度话题进入实车网络。
+    os.environ["ROS_DOMAIN_ID"] = "174"
+    os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] = "LOCALHOST"
+
     env_nav = os.environ.get("DIESEL_NAV_SOURCE_DIR")
     candidates = [
         Path(env_nav) if env_nav else None,
@@ -28,7 +28,9 @@ def main():
     ]
     nav_root = next((p for p in candidates if p and p.is_dir()), None)
     if nav_root is None:
-        raise RuntimeError("未找到 diesel_navigation 源码目录，可设置 DIESEL_NAV_SOURCE_DIR")
+        raise RuntimeError(
+            "未找到 diesel_navigation 源码目录，可设置 DIESEL_NAV_SOURCE_DIR"
+        )
     files = [
         nav_root / "config/shared.yaml",
         nav_root / "config/rmul_2027.yaml",
@@ -38,7 +40,7 @@ def main():
         raise RuntimeError("导航 dev 的参数或区域表文件不存在")
 
     rclpy.init()
-    node = Node("foray_diesel_runtime_test")
+    node = Node("diesel_nav_runtime_smoke")
     map_qos = QoSProfile(depth=1)
     map_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
     map_qos.reliability = ReliabilityPolicy.RELIABLE
@@ -63,11 +65,19 @@ def main():
     grid.data = [0] * (80 * 80)
 
     command = [
-        "ros2", "run", "foray_decision", "foray_decision_node", "--ros-args",
-        "-p", "backend:=diesel",
-        "-p", f"nav_params_file:={files[0]}",
-        "-p", f"nav_robot_file:={files[1]}",
-        "-p", f"nav_regions_file:={files[2]}",
+        "ros2",
+        "run",
+        "diesel_decision",
+        "diesel_decision_node",
+        "--ros-args",
+        "-p",
+        "backend:=diesel",
+        "-p",
+        f"nav_params_file:={files[0]}",
+        "-p",
+        f"nav_robot_file:={files[1]}",
+        "-p",
+        f"nav_regions_file:={files[2]}",
     ]
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
@@ -112,15 +122,18 @@ def main():
                     motion_seen = True
                     stopped = True
                     velocities.clear()
-                if stopped and not stop_status_seen and any(
-                    item.reason == "EmergencyStop" for item in statuses
+                if (
+                    stopped
+                    and not stop_status_seen
+                    and any(item.reason == "EmergencyStop" for item in statuses)
                 ):
                     stop_status_seen = True
                     velocities.clear()
                 if stop_status_seen:
                     if velocities and all(
                         abs(item.linear.x) + abs(item.linear.y) + abs(item.angular.z)
-                        < 1e-9 for item in velocities
+                        < 1e-9
+                        for item in velocities
                     ):
                         zero_after_stop += 1
                         velocities.clear()

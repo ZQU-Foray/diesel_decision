@@ -9,7 +9,7 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 ## M1：2027 RMUL 3V3 哨兵决策重构基线（2026-12-06 冻结）
 
 本节结合《比赛规则手册 V1.0.0（20261015）》与《通信协议 V1.0.0（20261029）》，
-冻结 M1 阶段在 `foray_decision` 内部落地的决策架构、状态契约与安全边界（破坏性演进原型接口，
+冻结 M1 阶段在 `diesel_decision` 内部落地的决策架构、状态契约与安全边界（破坏性演进原型接口，
 正式跨仓契约待 `diesel_interfaces` 冻结后适配）：
 
 1. **真实裁判协议口径与分级看门狗**：
@@ -58,9 +58,29 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
    - 不采用 421M 文本决策模型（`Jev / Laya`）；M1–M2 以动态效用规则 + 区域候选点评分为主力，
      M3 在离线轻量 2D 仿真压测后再评估是否以同源 `ActionMask` 接入轻量 Masked PPO/MLP（Ryzen 7840HS < 0.1 ms）。
 
-> **M1 验证状态（2026-12-06）**：分支 `feat/rmul2027-m1-core`（`b8aa42f`）已在 Ubuntu ROS 2 Jazzy
-> 独立构建目录 `~/foray_build/m1` 完成验收：`colcon build` 成功、`ctest` 9/9 通过、
-> `ros_runtime_test.py` 与 `diesel_ros_runtime_test.py` 两项隔离域冒烟均通过（用户确认）。
+> **M1 当前构建与验证命令（`diesel_decision` 命名迁移后）**：
+> - 包名：`diesel_decision` · 头文件：`include/diesel/decision/*.hpp` · 命名空间：`diesel::decision`
+> - 节点：`diesel_decision_node` · 模拟发布器：`diesel_mock_world`
+> - CMake 开关：`-DDIESEL_BUILD_SKILLS=ON` / `-DDIESEL_BUILD_ROS=ON` / `-DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>`
+> - 冒烟脚本：`test/smoke_ros_runtime.py`、`test/smoke_diesel_ros_runtime.py`
+>
+> ```bash
+> source /opt/ros/jazzy/setup.bash
+> colcon --log-base ~/foray_build/diesel_m1/log build \
+>   --base-paths /mnt/hgfs/ZQU-Foray/foray_decision \
+>   --build-base ~/foray_build/diesel_m1/build \
+>   --install-base ~/foray_build/diesel_m1/install \
+>   --cmake-args -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation
+> ctest --test-dir ~/foray_build/diesel_m1/build/diesel_decision --output-on-failure
+> source ~/foray_build/diesel_m1/install/setup.bash
+> python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/smoke_ros_runtime.py
+> python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/smoke_diesel_ros_runtime.py
+> ```
+>
+> **M1 验证状态（2026-12-06）**：迁移前提交 `b8aa42f` 已在 Ubuntu ROS 2 Jazzy `~/foray_build/m1`
+> 通过 `colcon build`、`ctest` 9/9 及两项 ROS 隔离域冒烟；完成 `diesel_decision` 仓内重命名与 CI 对齐后，
+> 本机已完成全量 22 个 C++ 源文件 GCC 15 语法严检与静态交叉校验，待 Ubuntu `~/foray_build/diesel_m1`
+> 复测与 `clang-format` / `ruff` / `black` 核验后合入 `dev`。
 > 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
 
 ## 当前参赛范围与规则基线（2026-11-01）
