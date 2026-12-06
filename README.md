@@ -58,6 +58,11 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
    - 不采用 421M 文本决策模型（`Jev / Laya`）；M1–M2 以动态效用规则 + 区域候选点评分为主力，
      M3 在离线轻量 2D 仿真压测后再评估是否以同源 `ActionMask` 接入轻量 Masked PPO/MLP（Ryzen 7840HS < 0.1 ms）。
 
+> **M1 验证状态（2026-12-06）**：分支 `feat/rmul2027-m1-core`（`b8aa42f`）已在 Ubuntu ROS 2 Jazzy
+> 独立构建目录 `~/foray_build/m1` 完成验收：`colcon build` 成功、`ctest` 9/9 通过、
+> `ros_runtime_test.py` 与 `diesel_ros_runtime_test.py` 两项隔离域冒烟均通过（用户确认）。
+> 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
+
 ## 当前参赛范围与规则基线（2026-11-01）
 
 用户确认本项目面向 RMUL 2027 **3V3 对抗赛哨兵**。本轮核对用户提供的

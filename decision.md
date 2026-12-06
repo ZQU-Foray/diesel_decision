@@ -28,6 +28,8 @@ Validation: 本条为需求冻结与跨仓接口清单提交，尚未改动 C++ 
 
 2026-12-06 Ubuntu M1 首次联测反馈：`colcon build` 一次通过，`ctest` 8/9 通过、`ros_runtime_test.py` 返回 OK；仅 #7 `foray_all_skills_test` 在 `full HP after weakness clear must succeed` 失败。根因：无状态 `compute_action_mask` 与 `enforce_safety` 在 `hp_ratio == 1.0` 时提前屏蔽了 `RecoverWeakness`，导致 `SkillExecutor` 在 `WaitForWeaknessCleared` 收到满血帧返回 `SUCCESS` 前就把请求拦成了 `Hold`。修复：无状态前置放行与 `Retreat` 保持一致（`Alive && navigation_available`），继续由有状态 `compute_action_mask(world, state, ...)` 严格门控 `weakness_recovery_active`。
 
+2026-12-06 Ubuntu M1 复测验收（用户确认，基于 `b8aa42f`）：`~/foray_build/m1` 构建成功，`ctest` 9/9 全部通过，`ros_runtime_test.py` 与 `diesel_ros_runtime_test.py` 两项 ROS 冒烟均通过。验证范围覆盖 M1 离线决策核心、态势估计器、自愈恢复、单主树 `sentry_main.xml` 与模拟 ROS/导航闭环；真实裁判串口、真实电控 RoboLink、定位 TF/动态障碍与场地标定点位仍在后续跨仓联调范围。
+
 ## Decision
 
 Date: 2026-12-02
