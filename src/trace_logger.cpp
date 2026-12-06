@@ -193,7 +193,9 @@ std::string format_trace_jsonl(const DecisionTraceEntry &e)
         << ",\"tunnel_bypass_active\":"
         << (e.state.tunnel_bypass_active ? "true" : "false")
         << ",\"short_pursue_active\":"
-        << (e.state.short_pursue_active ? "true" : "false") << '}';
+        << (e.state.short_pursue_active ? "true" : "false")
+        << ",\"eco_save_active\":"
+        << (e.state.eco_save_active ? "true" : "false") << '}';
 
     out << ",\"execution\":{\"phase\":";
     write_escaped(out, e.execution_phase);

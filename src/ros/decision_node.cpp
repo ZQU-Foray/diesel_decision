@@ -201,6 +201,12 @@ class DecisionNode : public rclcpp::Node {
             declare_parameter("short_pursue_max_duration_ms", 5000));
         policy_.buffer_energy_eco_j = static_cast<std::uint16_t>(
             declare_parameter("buffer_energy_eco_j", 25));
+        policy_.buffer_energy_eco_exit_j = static_cast<std::uint16_t>(
+            declare_parameter("buffer_energy_eco_exit_j", 40));
+        if (policy_.buffer_energy_eco_exit_j < policy_.buffer_energy_eco_j) {
+            throw std::invalid_argument(
+                "buffer_energy_eco_exit_j must be >= buffer_energy_eco_j");
+        }
         policy_.heat_soft_margin = static_cast<std::uint16_t>(
             declare_parameter("heat_soft_margin", 40));
         policy_.conserve_ammo_threshold =

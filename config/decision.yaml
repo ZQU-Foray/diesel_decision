@@ -36,6 +36,7 @@ diesel_decision_node:
     short_pursue_min_ammo: 50
     short_pursue_max_duration_ms: 5000
     buffer_energy_eco_j: 25
+    buffer_energy_eco_exit_j: 40
     heat_soft_margin: 40
     conserve_ammo_threshold: 200
     capture_timeout_ms: 30000

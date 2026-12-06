@@ -214,6 +214,55 @@ void test_weakness_and_lifecycle_resets()
             "leaving the running phase must clear latches");
 }
 
+void test_buffer_energy_hysteresis_and_heavy_suppression()
+{
+    auto world = normal_world();
+    world.ammo = 400;
+    world.hardware.power_heat_valid = true;
+    world.hardware.power_heat_timestamp_ms = 1000;
+    world.hardware.shooter_heat = 50;
+    world.hardware.shooter_heat_limit = 260;
+
+    DecisionState state;
+    DecisionConfig cfg;
+
+    // 1. 低于 25 J 进入节能滞回，回升到 30 J 保持节能不抖动，>= 40 J
+    // 恢复小陀螺。
+    world.hardware.buffer_energy_j = 20;
+    auto d = run_decision(world, 1000, state, cfg);
+    require(d.chassis_mode == ChassisMode::EcoSave && state.eco_save_active,
+            "buffer energy < 25 J must enter EcoSave hysteresis");
+
+    world.hardware.buffer_energy_j = 30;
+    d = run_decision(world, 1000, state, cfg);
+    require(d.chassis_mode == ChassisMode::EcoSave && state.eco_save_active,
+            "buffer energy 30 J inside band must stay in EcoSave");
+
+    world.hardware.buffer_energy_j = 40;
+    d = run_decision(world, 1000, state, cfg);
+    require(d.chassis_mode == ChassisMode::SpinVariable &&
+                !state.eco_save_active,
+            "buffer energy >= 40 J must release EcoSave back to SpinVariable");
+
+    // 2. 1
+    // 号重装压制：弹量充裕（>200）时全力集火，低弹量切节流，近热红线强制停火。
+    world.target_robot_id = 1;
+    d = run_decision(world, 1000, state, cfg);
+    require(d.fire_policy == FirePolicy::BurstFull,
+            "ample ammo against heavy 42mm robot must burst full");
+
+    world.ammo = 150;
+    d = run_decision(world, 1000, state, cfg);
+    require(d.fire_policy == FirePolicy::Conserve,
+            "low ammo against heavy robot must conserve");
+
+    world.ammo = 400;
+    world.hardware.shooter_heat = 230;
+    d = run_decision(world, 1000, state, cfg);
+    require(d.fire_policy == FirePolicy::HoldFire,
+            "heat above soft margin must clamp BurstFull to HoldFire");
+}
+
 } // 匿名命名空间
 
 int main()
@@ -225,6 +274,7 @@ int main()
         test_configuration_and_isolation();
         test_retreat_beats_custom_scores();
         test_weakness_and_lifecycle_resets();
+        test_buffer_energy_hysteresis_and_heavy_suppression();
         std::cout << "diesel_hysteresis_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {

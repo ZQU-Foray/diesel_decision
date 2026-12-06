@@ -17,7 +17,8 @@ bool valid_config(const DecisionConfig &config)
            std::isfinite(config.short_pursue_max_radius_m) &&
            config.short_pursue_max_radius_m > 0.0 &&
            std::isfinite(config.central_zone_radius_m) &&
-           config.central_zone_radius_m > 0.0;
+           config.central_zone_radius_m > 0.0 &&
+           config.buffer_energy_eco_exit_j >= config.buffer_energy_eco_j;
 }
 
 } // 匿名命名空间
@@ -48,6 +49,7 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         state.retreat_active = false;
         state.weakness_recovery_active = false;
         state.short_pursue_active = false;
+        state.eco_save_active = false;
         return probe;
     }
 
@@ -94,6 +96,19 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         if (capture_confirmed && zone_fresh &&
             world.central_zone.controlled_by_ally) {
             state.opening_complete = true;
+        }
+    }
+
+    // 底盘缓冲能量滞回更新（赛规 §3.3.1.4：上限 60 J，耗尽断电 5 s）。
+    const bool power_fresh = channel_fresh(
+        world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
+        now_ms, config.max_fast_age_ms);
+    if (power_fresh) {
+        if (world.hardware.buffer_energy_j < config.buffer_energy_eco_j) {
+            state.eco_save_active = true;
+        } else if (world.hardware.buffer_energy_j >=
+                   config.buffer_energy_eco_exit_j) {
+            state.eco_save_active = false;
         }
     }
 

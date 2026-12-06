@@ -141,7 +141,8 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
                           world.hardware.power_heat_timestamp_ms, now_ms,
                           config.max_fast_age_ms);
         if (power_fresh &&
-            world.hardware.buffer_energy_j < config.buffer_energy_eco_j &&
+            (state.eco_save_active ||
+             world.hardware.buffer_energy_j < config.buffer_energy_eco_j) &&
             approved.chassis_mode != ChassisMode::AlignStraight) {
             approved.chassis_mode = ChassisMode::EcoSave;
         }

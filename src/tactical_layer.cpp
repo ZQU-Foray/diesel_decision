@@ -58,7 +58,8 @@ ChassisMode select_chassis_mode(Skill skill, const WorldSnapshot &world,
         world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
         now_ms, config.max_fast_age_ms);
     if (power_fresh &&
-        world.hardware.buffer_energy_j < config.buffer_energy_eco_j) {
+        (state.eco_save_active ||
+         world.hardware.buffer_energy_j < config.buffer_energy_eco_j)) {
         return ChassisMode::EcoSave;
     }
     switch (skill) {
@@ -122,9 +123,12 @@ FirePolicy select_fire_policy(Skill skill, const WorldSnapshot &world,
                           world.hardware.shooter_heat_limit) {
         return FirePolicy::HoldFire;
     }
+    const bool heavy_threat = world.target_robot_id == kHeavyRobotNumber ||
+                              world.derived.heavy_hit_recent;
     if (world.derived.has_tunnel_cooling_buff ||
         world.central_zone.enemy_activating ||
-        skill == Skill::RecaptureCentral || endgame) {
+        skill == Skill::RecaptureCentral || endgame ||
+        (heavy_threat && world.ammo > config.conserve_ammo_threshold)) {
         return FirePolicy::BurstFull;
     }
     if (world.ammo <= config.conserve_ammo_threshold) {
