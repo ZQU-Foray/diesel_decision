@@ -30,6 +30,9 @@ struct ExecutionContext {
     std::size_t index = 0;
     std::size_t opening_index = 0;
     std::size_t defend_index = 0;
+    DefendPointScorer defend_scorer;
+    std::optional<NavigationGoal> last_defend_canonical_goal;
+    bool defend_force_shift = false;
     NavigationGoal goal;
     WorldSnapshot world;
     DecisionConfig policy;
@@ -253,16 +256,44 @@ class SelectCentralDefendGoal : public SelectGoalBase {
     using SelectGoalBase::SelectGoalBase;
     BT::NodeStatus tick() override
     {
+        if (context_.config.dynamic_defend_scoring_enabled) {
+            const CostQuery query = [this](double mx, double my) {
+                MapCellCost cell;
+                double cost = 0.0;
+                bool lethal = false;
+                if (context_.navigation.query_map_cost(mx, my, cost, lethal)) {
+                    cell.valid = true;
+                    cell.normalized_cost = cost;
+                    cell.lethal = lethal;
+                }
+                return cell;
+            };
+            const auto best = context_.defend_scorer.select(
+                context_.world, context_.policy,
+                context_.config.central_defend_points,
+                context_.last_defend_canonical_goal,
+                context_.defend_force_shift, query,
+                context_.config.defend_scorer);
+            context_.defend_force_shift = false;
+            if (best.valid) {
+                context_.last_defend_canonical_goal = best.canonical_goal;
+                return publish_goal(best.map_goal);
+            }
+        }
         if (!context_.config.central_defend_points.empty()) {
             const std::size_t idx =
                 context_.defend_index %
                 context_.config.central_defend_points.size();
+            context_.last_defend_canonical_goal =
+                context_.config.central_defend_points[idx];
             return publish_goal(context_.to_map_goal(
                 context_.config.central_defend_points[idx]));
         }
         if (context_.config.opening_route.size() != 3) {
             return BT::NodeStatus::FAILURE;
         }
+        context_.last_defend_canonical_goal =
+            context_.config.opening_route.back();
         return publish_goal(
             context_.to_map_goal(context_.config.opening_route.back()));
     }
@@ -461,9 +492,11 @@ class WaitForCentralControl : public BT::StatefulActionNode {
                     return BT::NodeStatus::SUCCESS;
                 }
             }
-            // 中央区多点轮换躲 42mm：周期到或受击时切下一个候选安全点。
-            if (context_.config.central_defend_points.size() > 1 &&
-                context_.now_ms >= started_) {
+            // 中央区多点轮换/动态重评躲 42mm：周期到或受击时切新安全点。
+            const bool can_shift =
+                context_.config.dynamic_defend_scoring_enabled ||
+                context_.config.central_defend_points.size() > 1;
+            if (can_shift && context_.now_ms >= started_) {
                 const auto elapsed = context_.now_ms - started_;
                 const bool periodic_shift =
                     elapsed >= context_.config.defend_reposition_interval_ms;
@@ -471,9 +504,12 @@ class WaitForCentralControl : public BT::StatefulActionNode {
                     context_.world.derived.under_fire &&
                     elapsed >= context_.config.defend_hurt_reposition_min_ms;
                 if (periodic_shift || hurt_shift) {
-                    context_.defend_index =
-                        (context_.defend_index + 1) %
-                        context_.config.central_defend_points.size();
+                    context_.defend_force_shift = true;
+                    if (!context_.config.central_defend_points.empty()) {
+                        context_.defend_index =
+                            (context_.defend_index + 1) %
+                            context_.config.central_defend_points.size();
+                    }
                     return BT::NodeStatus::SUCCESS;
                 }
             }

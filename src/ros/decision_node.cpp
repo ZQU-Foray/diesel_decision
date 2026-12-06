@@ -245,6 +245,8 @@ class DecisionNode : public rclcpp::Node {
             static_cast<std::uint64_t>(defend_interval);
         config.defend_hurt_reposition_min_ms =
             static_cast<std::uint64_t>(defend_hurt_min);
+        config.dynamic_defend_scoring_enabled =
+            declare_parameter("dynamic_defend_scoring_enabled", true);
         config.target_max_age_ms = policy_.max_pose_age_ms;
         config.pursuit_replan_distance_m =
             declare_parameter("pursuit_replan_distance_m", 0.5);

@@ -32,6 +32,8 @@ class DieselNavigationBackend final : public NavigationBackend {
     void poll(std::uint64_t now_ms) override;
     void cancel(std::uint64_t now_ms) override;
     NavigationStatus status() const override { return status_; }
+    bool query_map_cost(double map_x, double map_y, double &normalized_cost,
+                        bool &lethal) const override;
     diesel::nav::VelocityCommand command() const { return command_; }
     diesel::nav::NavError last_error() const { return error_; }
 

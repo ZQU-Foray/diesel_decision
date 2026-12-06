@@ -126,4 +126,30 @@ void DieselNavigationBackend::cancel(std::uint64_t)
     status_ = NavigationStatus::Canceled;
 }
 
+bool DieselNavigationBackend::query_map_cost(double map_x, double map_y,
+                                             double &normalized_cost,
+                                             bool &lethal) const
+{
+    if (!has_map_ || !std::isfinite(map_x) || !std::isfinite(map_y)) {
+        return false;
+    }
+    int ix = 0;
+    int iy = 0;
+    if (!map_.world_to_grid({map_x, map_y}, &ix, &iy) ||
+        !map_.passable(ix, iy)) {
+        normalized_cost = 1.0;
+        lethal = true;
+        return true;
+    }
+    const std::uint8_t cost = map_.cost_at(ix, iy);
+    // costmap_view.hpp：kCostPreferred(0)/kCostFree(1) 自由，2..252
+    // 膨胀衰减带。
+    normalized_cost =
+        cost <= diesel::nav::kCostFree
+            ? 0.0
+            : static_cast<double>(cost - diesel::nav::kCostFree) / 251.0;
+    lethal = false;
+    return true;
+}
+
 } // 命名空间 diesel::decision

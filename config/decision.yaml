@@ -18,8 +18,9 @@ diesel_decision_node:
     # 开局任务默认关闭；实测并填入入口、出口、占领点后才能启用。
     opening_enabled: false
     # 启用时填写 opening_route: [入口x, 入口y, 入口yaw, 出口x, 出口y, 出口yaw, 占领x, 占领y, 占领yaw]
-    # 中央区躲 42mm 候选驻守点（红方标准坐标 x,y,yaw 三元组，M1 静态点集闭环，待场地实测标定）。
+    # 中央区躲 42mm 候选驻守点（红方标准坐标 x,y,yaw 三元组，配合动态评分器使用，待场地实测标定）。
     central_defend_points: [5.6, 4.0, 0.0, 6.4, 4.0, 0.0, 6.0, 3.6, 0.0, 6.0, 4.4, 0.0]
+    dynamic_defend_scoring_enabled: true
     defend_reposition_interval_ms: 2000
     defend_hurt_reposition_min_ms: 500
     # RMUL 2027 3V3 场地与战术参数（来源：赛规 V1.0.0 与导航区域表）。

@@ -7,7 +7,7 @@
 分支：`feat/rmul2027-m2`（基于 `feat/rmul2027-m1-core` `1675504`，PR #2 已 6/6 CI 全绿）。
 
 - [x] Commit 1：冻结 M2 需求与架构决策（`README.md`、`plan.md`、`decision.md`）
-- [ ] Commit 2：实现中央区动态候选点评分器（`DefendPointScorer` + `CostQuery` 抽象 + `DieselNavigationBackend` 代价桥接 + `SkillExecutor` 集成）+ 独立单测
+- [x] Commit 2：实现中央区动态候选点评分器（`DefendPointScorer` + `CostQuery` 抽象 + `DieselNavigationBackend` 代价桥接 + `SkillExecutor` 集成）+ 独立单测
 - [ ] Commit 3：实现 2027 RMUL 3V3 轻量 2D 对局仿真（`diesel_battle_sim` 库 + 场景库 + 100 局蒙特卡洛基线 CLI + 回归 CTest）
 - [ ] Commit 4：实现结构化 JSONL 决策黑匣子记录与离线回放验证，并接入 `diesel_decision_node`（`trace_log_path`）
 - [ ] Commit 5：新增多套赛场战术包（`config/profiles/{balanced,aggressive,no_tunnel}.yaml`）与 `launch` `profile` 参数支持

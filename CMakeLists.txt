@@ -24,6 +24,7 @@ endif()
 
 add_library(diesel_decision_core
     src/decision_engine.cpp
+    src/defend_point_scorer.cpp
     src/hysteresis.cpp
     src/safety_gate.cpp
     src/skill_layer.cpp
@@ -79,6 +80,9 @@ if(BUILD_TESTING)
     add_executable(diesel_state_estimator_test test/state_estimator_test.cpp)
     target_link_libraries(diesel_state_estimator_test PRIVATE diesel_decision_core)
     add_test(NAME diesel_state_estimator_test COMMAND diesel_state_estimator_test)
+    add_executable(diesel_defend_point_scorer_test test/defend_point_scorer_test.cpp)
+    target_link_libraries(diesel_defend_point_scorer_test PRIVATE diesel_decision_core)
+    add_test(NAME diesel_defend_point_scorer_test COMMAND diesel_defend_point_scorer_test)
 endif()
 
 if(DIESEL_BUILD_SKILLS)

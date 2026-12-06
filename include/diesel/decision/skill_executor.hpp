@@ -1,6 +1,7 @@
 #pragma once
 
 #include "diesel/decision/decision.hpp"
+#include "diesel/decision/defend_point_scorer.hpp"
 #include "diesel/decision/navigation.hpp"
 
 #include <memory>
@@ -33,9 +34,12 @@ struct SkillExecutorConfig {
     std::vector<NavigationGoal> patrol_points;
     std::optional<NavigationGoal> retreat_point;
     std::vector<NavigationGoal> opening_route; // 入口、出口、占领点，按顺序。
-    // 中央区驻守躲 42mm 候选点（M1 用 YAML 静态点集闭环；为空则回落
-    // opening_route.back()）。
+    // 中央区驻守躲 42mm 候选点（静态备选；为空则回落 opening_route.back()）。
     std::vector<NavigationGoal> central_defend_points;
+    // M2 中央区动态候选点评分开关（默认关闭以保持既有测试兼容，YAML
+    // 默认启用）。
+    bool dynamic_defend_scoring_enabled = false;
+    DefendScorerConfig defend_scorer;
     // 多点防守轮换周期（毫秒）：用于打乱敌方重装 42mm 弹道预测。
     std::uint64_t defend_reposition_interval_ms = 2000;
     // 受击时触发立即换点的最小间隔（毫秒），防止高频抖动。

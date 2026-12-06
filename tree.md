@@ -23,6 +23,7 @@
 ├── include/diesel/decision/
 │   ├── types.hpp            内部快照、2027 裁判分通道观测、4 通道意图、mask、原因与参数
 │   ├── state_estimator.hpp  红蓝自动镜像、复活虚弱推导、中央区进度与受击 DPS 估计器
+│   ├── defend_point_scorer.hpp 中央区动态候选点评分器与 CostQuery 地图代价抽象
 │   ├── decision.hpp         三层函数与组合入口声明
 │   ├── navigation.hpp       非阻塞导航契约与坐标单位
 │   ├── mock_navigation.hpp  模拟导航反馈接口
@@ -36,6 +37,7 @@
 │   ├── tactical_layer.cpp   L5-a：统一 6 态动态效用评分与 4 通道正交意图生成
 │   ├── safety_gate.cpp      L5-c：基础安全、生命周期与 4 通道硬安全钳位复核
 │   ├── state_estimator.cpp  2027 态势估计器：红蓝镜像、虚弱/进度/受击压力推导
+│   ├── defend_point_scorer.cpp 中央区动态候选点评分：障碍过滤、42mm 切向躲弹与滞回
 │   ├── decision_engine.cpp  无状态三层调用顺序
 │   ├── hysteresis.cpp       有状态锁存编排（滞回/虚弱回满/开局/短距前压计时）
 │   ├── mock_navigation.cpp  可控时延、失败与取消反馈
@@ -50,6 +52,7 @@
 ├── test/
 │   ├── decision_test.cpp    原因、生命周期权限与安全门绕过测试
 │   ├── state_estimator_test.cpp 红蓝镜像、虚弱推导、中央区进度与受击 DPS 测试
+│   ├── defend_point_scorer_test.cpp 动态防守点障碍过滤、42mm 切向规避与蓝方镜像测试
 │   ├── hysteresis_test.cpp  滞回边界、生命周期重置与状态隔离测试
 │   ├── patrol_test.cpp      导航反馈、有限重试、取消与调度测试
 │   ├── failure_recovery_test.cpp 滑动窗自愈、指数退避、绕外路与取消屏障测试
