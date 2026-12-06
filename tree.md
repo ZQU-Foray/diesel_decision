@@ -21,7 +21,9 @@
 │   ├── decision.yaml        基础模拟运行参数与红方标准地图点位
 │   └── profiles/            赛场战术包叠加配置（balanced / aggressive / no_tunnel）
 ├── launch/decision.launch.py ROS 原型装配，支持 profile 战术包与可选模拟状态输入
-├── scripts/mock_world.py    循环演示当前意图的 ROS 状态发布器（diesel_mock_world）
+├── scripts/
+│   ├── mock_world.py        循环演示当前意图的 ROS 状态发布器（diesel_mock_world）
+│   └── analyze_trace.py     纯 Python 标准库 JSONL 黑匣子中文复盘脚本
 ├── include/diesel/decision/
 │   ├── types.hpp            内部快照、2027 裁判分通道观测、4 通道意图、mask、原因与参数
 │   ├── state_estimator.hpp  红蓝自动镜像、复活虚弱推导、中央区进度与受击 DPS 估计器
@@ -70,7 +72,8 @@
 │   ├── central_zone_test.cpp 中央区防守、失控回占、观测时效与取消测试
 │   ├── diesel_backend_test.cpp 地图、速度、取消与位姿过期测试
 │   ├── smoke_diesel_ros_runtime.py 隔离 ROS 域的导航速度与急停闭环冒烟
-│   └── smoke_ros_runtime.py Ubuntu 安装环境中的 ROS 消息链路冒烟
+│   ├── smoke_ros_runtime.py Ubuntu 安装环境中的 ROS 消息链路冒烟
+│   └── test_analyze_trace.py 黑匣子中文复盘脚本纯 Python pytest 单测
 └── .github/
     └── workflows/
         ├── ci.yml           复制自组织 CI 模板
