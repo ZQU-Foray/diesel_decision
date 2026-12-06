@@ -192,8 +192,13 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
     double enemy_control_deg = static_cast<double>(kControlInit);
     int damage_diff = 0;
 
-    // 敌方对手模型（1 号重装 + 敌方抢圈单位，位于红方标准系）。
+    // 敌方对手模型（1 号重装 +
+    // 敌方抢圈单位，位于红方标准系；支持火力压制退场）。
     NavigationGoal enemy_pose{"map", 8.8, 4.0, kPi};
+    const double enemy_max_hp =
+        config.scenario == SimScenarioKind::Heavy42mmPressure ? 500.0 : 300.0;
+    double enemy_hp = enemy_max_hp;
+    std::uint64_t enemy_regroup_until_ms = 0;
     bool enemy_in_zone = false;
     std::uint64_t next_heavy_shot_ms = 6000;
     std::uint64_t next_infantry_burst_ms = 2500;
@@ -325,9 +330,14 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
         heat = std::max(0.0, heat - cool_rate * dt_s);
         chassis_power = now_ms >= chassis_cut_until_ms;
 
-        // 敌方行动周期：周期性进出中央区施压。
+        // 敌方行动周期：周期性进出中央区施压；被我方火力击退后需重整 10 s。
+        if (enemy_regroup_until_ms > 0 && now_ms >= enemy_regroup_until_ms) {
+            enemy_regroup_until_ms = 0;
+            enemy_hp = enemy_max_hp;
+        }
+        const bool enemy_alive = enemy_regroup_until_ms == 0;
         const std::uint64_t cycle = (elapsed / 1000) % 35;
-        enemy_in_zone = !match_ended &&
+        enemy_in_zone = !match_ended && enemy_alive &&
                         (config.scenario == SimScenarioKind::Heavy42mmPressure
                              ? (cycle >= 6 && cycle < 26)
                              : (cycle >= 10 && cycle < 24));
@@ -501,7 +511,7 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
 
         const double enemy_dist =
             dist_xy(robot.x, robot.y, enemy_pose.x, enemy_pose.y);
-        if (!dead && !match_ended && enemy_dist <= 5.5) {
+        if (!dead && !match_ended && enemy_alive && enemy_dist <= 5.5) {
             world.enemy_visible = true;
             world.enemy_confirmed = true;
             world.target_robot_id =
@@ -648,15 +658,15 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
             }
         }
 
-        // 缓冲能量动态（60 J 上限，耗尽断电 5 s）。
+        // 缓冲能量动态（60 J 上限，MCU 100 W 功率闭环下小陀螺仅轻微瞬态耗能）。
         if (!dead && chassis_power) {
             double net_j_per_s = 12.0;
             if (decision.chassis_mode == ChassisMode::FastMove) {
-                net_j_per_s = -8.0;
-            } else if (decision.chassis_mode == ChassisMode::SpinVariable) {
                 net_j_per_s = -6.0;
+            } else if (decision.chassis_mode == ChassisMode::SpinVariable) {
+                net_j_per_s = -1.5;
             } else if (decision.chassis_mode == ChassisMode::EcoSave) {
-                net_j_per_s = 10.0;
+                net_j_per_s = 12.0;
             }
             buffer_j = std::clamp(buffer_j + net_j_per_s * dt_s, 0.0,
                                   static_cast<double>(kBufferEnergyMaxJ));
@@ -665,9 +675,10 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
             }
         }
 
-        // 己方火控输出消耗允许发弹量与热量。
-        if (!dead && !weak && shooter_power && world.enemy_confirmed &&
-            ammo > 0 && decision.fire_policy != FirePolicy::HoldFire) {
+        // 己方火控输出消耗允许发弹量与热量，并真实压制/击退敌方抢圈单位。
+        if (!dead && !weak && shooter_power && enemy_alive &&
+            world.enemy_confirmed && ammo > 0 &&
+            decision.fire_policy != FirePolicy::HoldFire) {
             const int rounds =
                 decision.fire_policy == FirePolicy::BurstFull ? 1 : 0;
             const bool conserve_fire =
@@ -677,14 +688,23 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
             if (fired > 0) {
                 ammo = std::max(0, ammo - fired);
                 heat += static_cast<double>(fired) * 10.0;
-                damage_diff += fired * 10;
+                // 约 40% 实战命中率，每发 17mm 造成 10 点伤害（赛规表 3-5）。
+                if (uni01(rng) < 0.40) {
+                    const double dealt = static_cast<double>(fired) * 10.0;
+                    damage_diff += static_cast<int>(dealt);
+                    enemy_hp -= dealt;
+                    if (enemy_hp <= 0.0) {
+                        enemy_hp = 0.0;
+                        enemy_regroup_until_ms = now_ms + 10000;
+                    }
+                }
             }
         }
 
-        // 敌方火力打击（复活无敌 30 s 内免疫扣血）。
+        // 敌方火力打击（复活无敌 30 s 内免疫扣血；敌方被击退重整期不射击）。
         const bool invincible =
             weak && world.derived.weakness_invincible_remain_ms > 0;
-        if (!dead && !invincible && enemy_dist <= 5.5) {
+        if (!dead && !invincible && enemy_alive && enemy_dist <= 5.5) {
             if (now_ms >= next_heavy_shot_ms) {
                 const std::uint64_t heavy_cd =
                     config.scenario == SimScenarioKind::Heavy42mmPressure
