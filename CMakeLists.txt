@@ -43,6 +43,15 @@ target_link_libraries(diesel_decision_demo PRIVATE diesel_decision_core)
 add_executable(diesel_hysteresis_demo examples/hysteresis_demo.cpp)
 target_link_libraries(diesel_hysteresis_demo PRIVATE diesel_decision_core)
 
+add_library(diesel_battle_sim
+    src/battle_sim.cpp
+)
+target_compile_features(diesel_battle_sim PUBLIC cxx_std_17)
+target_link_libraries(diesel_battle_sim PUBLIC diesel_decision_core)
+
+add_executable(diesel_battle_sim_cli examples/battle_sim_cli.cpp)
+target_link_libraries(diesel_battle_sim_cli PRIVATE diesel_battle_sim)
+
 include(CTest)
 if(DIESEL_NAV_SOURCE_DIR)
     if(NOT EXISTS "${DIESEL_NAV_SOURCE_DIR}/include/diesel/nav/nav_engine.hpp")
@@ -83,6 +92,9 @@ if(BUILD_TESTING)
     add_executable(diesel_defend_point_scorer_test test/defend_point_scorer_test.cpp)
     target_link_libraries(diesel_defend_point_scorer_test PRIVATE diesel_decision_core)
     add_test(NAME diesel_defend_point_scorer_test COMMAND diesel_defend_point_scorer_test)
+    add_executable(diesel_battle_sim_test test/battle_sim_test.cpp)
+    target_link_libraries(diesel_battle_sim_test PRIVATE diesel_battle_sim)
+    add_test(NAME diesel_battle_sim_test COMMAND diesel_battle_sim_test)
 endif()
 
 if(DIESEL_BUILD_SKILLS)
@@ -155,7 +167,7 @@ endif()
 
 install(DIRECTORY behavior_trees/ DESTINATION share/${PROJECT_NAME}/behavior_trees)
 install(DIRECTORY include/ DESTINATION include)
-install(TARGETS diesel_decision_core EXPORT diesel_decision_targets
+install(TARGETS diesel_decision_core diesel_battle_sim EXPORT diesel_decision_targets
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin
