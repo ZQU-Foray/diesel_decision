@@ -19,7 +19,9 @@
 - [x] 重命名 ROS 冒烟脚本为 `test/smoke_ros_runtime.py` 与 `test/smoke_diesel_ros_runtime.py` 并同步 `.github/workflows/*.yml` 与项目文档
 - [x] Ubuntu `~/foray_build/diesel_m1` 复测 `colcon build` + `ctest`（9/9 PASS）+ `smoke_ros_runtime.py`（OK）+ `smoke_diesel_ros_runtime.py`（PASS）（2026-12-06 用户确认）
 - [x] 本机通过 `clang-format --dry-run --Werror`、`ruff check .` 与 `black --check --diff .`
-- [ ] 推送分支并发起指向 `dev` 的 PR
+- [x] 推送分支并发起指向 `dev` 的 PR（PR #2，6/6 CI 绿灯；审稿人 `RyanZhangK` 提出 3 项代码整改与 PR 栈/历史/CI 口径意见）
+- [x] PR #2 审稿整改：修复 `0x0101` 1 Hz 单通道断流原地 `Hold` 变砖（改为降级 `DefendCentral` 保圈 + 损坏数据 fail-closed）、L5-a/L5-c 无确认敌方目标强制钳位 `HoldFire`、撤退效用改为剩余时间/控制度差/连续 DPS 连续调制，并同步单测与 CI/本机验证口径区分
+- [ ] Ubuntu `~/foray_build/diesel_m1` 复测整改后的 `colcon build` + `ctest`（9/9）+ 两项 ROS 冒烟，随后推送更新 PR #2 并回复审稿人（同意 Squash 合入）
 
 ## 系统集成计划启动（2026-12-02）
 

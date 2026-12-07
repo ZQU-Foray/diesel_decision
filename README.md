@@ -39,8 +39,9 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
      - `RecoverWeakness`：`Weak` 时安全门唯一放行，顶 30 s 无敌全速回己方补给区刷卡解虚弱，并**回满血（100%）再出山**；
      - `OpeningCapture`：开局经隧道占领中央区，**支持按自身位姿断点续行**，隧道连续受阻自动降级绕外路；
      - `RetreatAndHeal`：默认 `≤30%` 进入撤退、**回满（`100%`）出山**（防范 42mm 200 伤单发秒杀）；
-       由剩余时间、控制度差、受击 DPS 动态调制效用（最后 15 s 领先/焦灼时压低撤退意愿死守中央区）；
+       效用由血量缺口、受击 DPS / 42mm 压力、残局剩余时间（最后 30 s 线性窗，结合往返补给+回满约 10.6 s 的赛规耗时）与控制度差（领先 ≥120 平滑归零）连续调制；
      - `DefendCentral`：己方控区期间驻守，偏离中央区半径自动拉回，并按 YAML 候选点周期轮换（受击立即换点）躲避 42mm；
+       当 `0x0101` 单通道丢包超时且数据未损坏（10 Hz 主状态与导航正常）时，降级执行 `DefendCentral` 保圈开陀螺（严格屏蔽 `ShortPursue`、保留 `CentralZoneUnobserved` 诊断原因），杜绝长断流原地 `Hold` 变砖；若观测字段越界或时间戳倒退仍 fail-closed 停机；
      - `RecaptureCentral`：中央区失控直扑抢点，由 `0x0209 bit 13` 与 `0x0101` 联合确认控区；
      - `ShortPursue`：有条件短距前压（默认离中央区中心 ≤ `2.5 m`、硬围栏禁入对方补给禁区、己方控区安全、
        `hp_ratio > 0.50`、`ammo > 50`、单次前压 ≤ `5000 ms`）。
@@ -49,7 +50,7 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
    - `chassis_mode`：`Stop / AlignStraight（穿 820 mm 窄隧道强制禁陀螺） / FastMove / SpinVariable / EcoSave（缓冲能量 < 25 J 防断电 5 s）`，
      向电控/RoboLink 提出在 `CONTROL_SNAPSHOT` 保留位原地扩展底盘模式字段，由 MCU 闭环生成随机变速陀螺
    - `aim_policy`：`Scan360 / PreferZoneIntruder / PreferHeavy42mm / PreferLowHp / TurnToHurtArmor`
-   - `fire_policy`：`HoldFire（热量 > 220 软红线/虚弱/禁射） / Conserve（控 750 发） / BurstFull（1.5× 冷却增益或抢点）`，
+   - `fire_policy`：`HoldFire（无已确认敌方目标/热量 > 220 软红线/虚弱/禁射/停机，L5-a 与 L5-c 双重 fail-closed 钳位） / Conserve（控 750 发） / BurstFull（确认目标且满足 1.5× 冷却增益/抢点/残局）`，
      仅作为火控节流建议，不单独构成发射授权
 6. **自愈恢复（`FailureRecovery v2`）与单一 `ReactiveFallback` 主行为树**：
    - 失败恢复改为**滑动时间窗计数 + 指数退避冷却 + 穿洞受阻切绕外路 + 成功/复活/新局重置**，杜绝整局永久 `Hold` 变砖。
@@ -77,10 +78,15 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 > python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/smoke_diesel_ros_runtime.py
 > ```
 >
-> **M1 验证状态（2026-12-06）**：完成 `diesel_decision` 仓内重命名与 CI 对齐后，已在 Ubuntu ROS 2 Jazzy
-> 全新目录 `~/foray_build/diesel_m1` 通过 `colcon build`、`ctest` 9/9 及 `smoke_ros_runtime.py` /
-> `smoke_diesel_ros_runtime.py` 两项隔离域冒烟（用户确认），并在本机通过 `clang-format` / `ruff` / `black` 格式检查。
-> 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
+> **M1 验证范围与口径区分（2026-12-07）**：
+> - **GitHub CI 实跑范围**（不含外部 `diesel_navigation` 源码）：
+>   - `.github/workflows/ci.yml`（`ros:humble`，默认开关 `OFF`）：仅编译核心库与 3 组核心 CTest + `clang-format` / `ruff` / `black`；
+>   - `.github/workflows/skills.yml`（`ros:jazzy`，`-DDIESEL_BUILD_SKILLS=ON`）：编译行为树与技能层，运行 8 组离线 CTest；
+>   - `.github/workflows/ros-runtime.yml`（`ros:jazzy`，`-DDIESEL_BUILD_ROS=ON`）：编译 `msg` 与 `diesel_decision_node`，运行 8 组 CTest 与 `test/smoke_ros_runtime.py`。
+> - **本机 Ubuntu ROS 2 Jazzy 含 `diesel_navigation` 联调实跑**（上述命令传入 `-DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）：
+>   额外编译 `diesel_nav_backend_test`（共 9 组 CTest）与运行 `test/smoke_diesel_ros_runtime.py`；
+>   本轮 PR #2 审稿整改（`0x0101` 断流降级驻守、无目标钳位 `HoldFire`、撤退连续效用调制）完成后待 Ubuntu 复测 9/9 与两项冒烟。
+> - 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
 
 ## 当前参赛范围与规则基线（2026-11-01）
 

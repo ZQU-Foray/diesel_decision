@@ -2,6 +2,25 @@
 
 ## Decision
 
+Date: 2026-12-07
+
+Context: PR #2（`feat/rmul2027-m1-core`）经审稿人 `RyanZhangK` 代码审查指出三项需在合入前修复的真实代码缺陷，以及 PR 栈 base、旧历史提交数与 CI 覆盖口径问题：
+1. `opening_enabled && opening_complete` 后，若中央区 1 Hz 裁判包（`0x0101`）单通道断流超过 2200 ms，`DefendCentral/RecaptureCentral/Pursue` 全部被 mask 掩掉且 `Patrol=false`，导致机器人在断流期间全程退回 `Hold + Stop` 站桩挨打（实测 28 s 561 帧中 516 帧 Hold）；
+2. `tactical_layer.cpp` 与 `safety_gate.cpp` 在无已确认敌方目标（`!(enemy_visible && enemy_confirmed)`）时仍可输出 `FirePolicy::BurstFull`/`Conserve`，L5-c 缺少目标性 fail-closed 审核；
+3. `tactical_layer.cpp` 的撤退效用仅使用了 `endgame` 与 `high_threat` 两个二值开关，缺少 `README.md` 承诺的剩余时间、控制度差与连续受击 DPS 调制项。
+
+Decision: 在 `feat/rmul2027-m1-core` 原地分三步提交完成整改，同时保持对外协议兼容并同意 PR #2 使用 GitHub Squash 合入 `dev`：
+1. **区分 `0x0101` 单通道丢包与数据损坏**：在 `types.hpp` 新增 `central_zone_fields_valid()` 与 `central_zone_corrupted()`；数据损坏（进度 > 5、非法枚举或未来时间戳）继续 fail-closed 停机 `Hold`；单通道丢包/过期且 10 Hz 主状态与导航正常时，放行显式降级保圈 `{DefendCentral, CentralZoneUnobserved, SpinVariable}`（严格屏蔽 `ShortPursue` 离区，L5-c 仅认可显式 `CentralZoneUnobserved` 原因、继续拦截伪造正常防守掩码，`MaintainCentralControl` 保持运行并在 `0x0101` 恢复后无缝自愈）；
+2. **火控通道双层 fail-closed 目标性钳位**：在 `select_fire_policy()`（L5-a）与 `enforce_safety()`（L5-c）双重强制无已确认敌方目标或 `Skill::Hold` 一律钳位 `FirePolicy::HoldFire`；
+3. **撤退连续效用公式**：引入 `[0, 1]` 连续残局权重 `compute_endgame_hold_weight()`（最后 30 s 线性窗 × 控制度领先 `0..120` 衰减，依据 RMUL 2027 往返补给+回满约 10.6 s 的实测耗时）与连续 `dps_norm + heavy_bonus` 威胁项，在 `Retreat`、`DefendCentral`、`RecaptureCentral` 评分中连续调制（同时在注释与测试中明确最后 10 s 打平 10% HP 留圈不撤退的 10.6 s 往返时间依据）；
+4. **严格区分 CI 与本机验证口径**：在 `README.md` 明确列明 `ci.yml`（Humble 核心 3 项）、`skills.yml`（Jazzy 8 项）、`ros-runtime.yml`（Jazzy 8 项 + `smoke_ros_runtime.py`）与本机 Ubuntu 传 `-DDIESEL_NAV_SOURCE_DIR`（9 项 + `smoke_diesel_ros_runtime.py`）的各自边界。
+
+Breaking Changes: 无破坏性 API 变更；`0x0101` 非损坏单通道断流的行为由 `Hold` 升级为降级 `DefendCentral (CentralZoneUnobserved)`，无确认目标时的 `fire_policy` 收紧为 `HoldFire`。
+
+Validation: 已新增覆盖 28 s（561 帧）`0x0101` 断流 0 帧 Hold 与恢复自愈、L5-c 目标性钳位 `HoldFire`、连续时间/控制度差/DPS 三维度撤退调制单测；本机 `clang-format`、GCC 15 `-Wall -Wextra -Wpedantic` 与 `ruff` 全绿，待 Ubuntu `~/foray_build/diesel_m1` 复测 `colcon build` + `ctest`（9/9）+ 两项 ROS 冒烟通过后推送更新 PR #2。
+
+## Decision
+
 Date: 2026-12-06
 
 Context: 组织仓库已统一更名为 `diesel_*`（`ZQU-Foray/diesel_decision` 的 `dev` 分支已合入 PR #1 `490fde0`，将 `.foray-layer` 改为 `.diesel-layer`），同时兄弟仓 `diesel_navigation` 采用 `include/diesel/nav/*.hpp`、`namespace diesel::nav`、`Apache-2.0` 许可及 `smoke_*.py` 冒烟脚本命名。原 `test/ros_runtime_test.py` 与 `test/diesel_ros_runtime_test.py` 命名会触发 `.github/workflows/ci.yml` 中无 ROS 环境的 `test-python`（`pytest -v`）作业导入 `rclpy` 失败。
