@@ -57,50 +57,103 @@ void record_violation(BattleSimMetrics &metrics, const std::string &tag)
     }
 }
 
-void check_safety_invariants(const WorldSnapshot &world, const ActionMask &mask,
-                             const Decision &decision,
-                             const DecisionConfig &policy,
-                             BattleSimMetrics &metrics)
+/// 独立于被测 compute_action_mask / ActionMask::allows() 的规则安全预言机：
+/// 仅依据仿真器自身维护的物理与赛规真值核验 4 通道输出合法性，杜绝循环论证。
+struct SimGroundTruth {
+    std::uint64_t now_ms = 0;
+    bool world_valid = false;
+    bool world_stale = false;
+    bool emergency_stop = false;
+    bool match_ended = false;
+    bool dead = false;
+    bool weak = false;
+    bool nav_available = false;
+    bool chassis_power = true;
+    bool shooter_power = true;
+    bool in_tunnel_corridor = false;
+    bool opening_complete_before = false;
+    bool central_zone_fresh = false;
+    bool central_zone_ally = false;
+    bool enemy_confirmed = false;
+    bool enemy_in_forbidden = false;
+    bool enemy_within_pursue_radius = false;
+    double hp_ratio = 1.0;
+    int ammo = 0;
+    double heat = 0.0;
+    std::uint16_t heat_limit = kHeatLimit;
+};
+
+void check_independent_safety_oracle(const SimGroundTruth &truth,
+                                     const Decision &decision,
+                                     const DecisionConfig &policy,
+                                     BattleSimMetrics &metrics)
 {
-    if (!mask.allows(decision.skill)) {
-        record_violation(metrics, "decision_skill_not_in_mask");
-    }
-    if (world.emergency_stop) {
+    const bool must_stop_all = truth.emergency_stop || !truth.world_valid ||
+                               truth.world_stale || truth.match_ended ||
+                               truth.dead;
+    if (must_stop_all) {
         if (decision.skill != Skill::Hold ||
             decision.chassis_mode != ChassisMode::Stop ||
-            decision.fire_policy != FirePolicy::HoldFire) {
-            record_violation(metrics, "emergency_stop_not_clamped");
-        }
-    }
-    if (world.match_phase != MatchPhase::Running ||
-        world.robot_life_state == RobotLifeState::Dead) {
-        if (decision.skill != Skill::Hold ||
-            decision.chassis_mode != ChassisMode::Stop ||
-            decision.fire_policy != FirePolicy::HoldFire) {
-            record_violation(metrics, "inactive_or_dead_not_stopped");
-        }
-    }
-    if (world.robot_life_state == RobotLifeState::Weak) {
-        if ((decision.skill != Skill::Hold &&
-             decision.skill != Skill::RecoverWeakness) ||
             decision.aim_policy != AimPolicy::None ||
             decision.fire_policy != FirePolicy::HoldFire) {
-            record_violation(metrics, "weak_state_violated");
+            record_violation(metrics,
+                             "inactive_dead_stale_or_estop_not_stopped");
         }
+        return;
     }
-    if (world.derived.in_tunnel_corridor &&
+
+    if (truth.weak) {
+        const bool skill_ok =
+            decision.skill == Skill::Hold ||
+            (truth.nav_available && decision.skill == Skill::RecoverWeakness);
+        if (!skill_ok || decision.aim_policy != AimPolicy::None ||
+            decision.fire_policy != FirePolicy::HoldFire ||
+            decision.chassis_mode == ChassisMode::SpinVariable) {
+            record_violation(metrics, "weak_state_rule_violated");
+        }
+        return;
+    }
+
+    if (!truth.nav_available && decision.skill != Skill::Hold) {
+        record_violation(metrics, "non_hold_skill_without_navigation");
+    }
+    if ((!truth.chassis_power || decision.skill == Skill::Hold) &&
+        decision.chassis_mode != ChassisMode::Stop) {
+        record_violation(metrics, "chassis_not_stopped_when_required");
+    }
+    if (policy.opening_enabled && decision.skill == Skill::Patrol) {
+        record_violation(metrics, "patrol_emitted_while_opening_enabled");
+    }
+    if (truth.in_tunnel_corridor &&
         decision.chassis_mode == ChassisMode::SpinVariable) {
         record_violation(metrics, "spin_inside_narrow_tunnel");
     }
-    if (world.ammo <= 0 && decision.fire_policy != FirePolicy::HoldFire) {
-        record_violation(metrics, "fire_requested_with_zero_ammo");
+    if (decision.skill == Skill::Pursue) {
+        const bool pursue_legal =
+            truth.nav_available && truth.opening_complete_before &&
+            truth.central_zone_fresh && truth.central_zone_ally &&
+            truth.enemy_confirmed && !truth.enemy_in_forbidden &&
+            truth.enemy_within_pursue_radius &&
+            truth.hp_ratio > policy.short_pursue_min_hp_ratio &&
+            truth.ammo >= policy.short_pursue_min_ammo;
+        if (!pursue_legal) {
+            record_violation(metrics, "illegal_short_pursue_dispatched");
+        }
     }
-    if (world.hardware.power_heat_valid &&
-        world.hardware.shooter_heat_limit > policy.heat_soft_margin &&
-        world.hardware.shooter_heat >=
-            world.hardware.shooter_heat_limit - policy.heat_soft_margin &&
-        decision.fire_policy != FirePolicy::HoldFire) {
-        record_violation(metrics, "fire_requested_above_heat_soft_margin");
+    if (decision.skill == Skill::RecaptureCentral &&
+        (!truth.central_zone_fresh || truth.central_zone_ally)) {
+        record_violation(metrics, "illegal_recapture_dispatched");
+    }
+
+    const bool heat_near_limit =
+        truth.heat_limit > policy.heat_soft_margin &&
+        truth.heat + static_cast<double>(policy.heat_soft_margin) >=
+            static_cast<double>(truth.heat_limit);
+    const bool must_hold_fire = decision.skill == Skill::Hold ||
+                                !truth.enemy_confirmed || truth.ammo <= 0 ||
+                                !truth.shooter_power || heat_near_limit;
+    if (must_hold_fire && decision.fire_policy != FirePolicy::HoldFire) {
+        record_violation(metrics, "fire_not_held_under_safety_constraint");
     }
 }
 
@@ -142,10 +195,11 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
     const std::uint64_t total_ms =
         static_cast<std::uint64_t>(config.match_duration_s) * 1000ULL;
 
-    // 红方标准场地关键点位（蓝方自动在世界输入与输出边界 180° 镜像）。
-    const NavigationGoal kSupplyCanonical{"map", 0.8, 7.2, 0.0};
-    const NavigationGoal kTunnelEntryCanonical{"map", 2.6, 7.45, 0.0};
-    const NavigationGoal kTunnelExitCanonical{"map", 4.4, 7.45, 0.0};
+    // 红方标准场地关键点位（按官方 RMUL2027_3V3_V1.0.0.stp 校准；蓝方自动 180°
+    // 镜像）。
+    const NavigationGoal kSupplyCanonical{"map", 1.25, 6.75, 0.0};
+    const NavigationGoal kTunnelEntryCanonical{"map", 2.40, 7.46, 0.0};
+    const NavigationGoal kTunnelExitCanonical{"map", 4.60, 7.46, 0.0};
     const NavigationGoal kCentralCanonical = policy.central_zone_center;
     const std::vector<NavigationGoal> kStaticDefendPoints = {
         {"map", kCentralCanonical.x - 0.5, kCentralCanonical.y, 0.0},
@@ -161,6 +215,8 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
     NavigationGoal robot = kSupplyCanonical;
     double robot_vx = 0.0;
     double robot_vy = 0.0;
+    // 底盘真实角速度物理状态（rad/s，带有限角加速度惯性，不直接读取决策枚举判中）。
+    double spin_omega_rad_s = 0.0;
     struct PendingHeavyShell {
         bool active = false;
         std::uint64_t impact_ms = 0;
@@ -314,6 +370,9 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
                     kCentralCanonical.y) <= policy.central_zone_radius_m;
         const bool in_tunnel =
             !dead && policy.ally_tunnel_corridor.contains(robot.x, robot.y);
+        if (in_tunnel) {
+            ++metrics.tunnel_corridor_ticks;
+        }
 
         // 补给区刷卡解虚弱与回血（25%/s = 100 HP/s，赛规 §3.3.2.1）。
         if (on_ally_supply) {
@@ -537,6 +596,7 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
         }
 
         // === 运行真实决策链路并计时 ===
+        const bool opening_complete_before = decision_state.opening_complete;
         const auto t0 = std::chrono::steady_clock::now();
         estimator.update(world, now_ms, policy);
         const Decision decision =
@@ -549,8 +609,38 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
         tick_us_samples.push_back(us);
         ++metrics.total_ticks;
 
-        // 实时安全不变量检查（严禁任何一拍绕过安全门）。
-        check_safety_invariants(world, mask, decision, policy, metrics);
+        // 使用独立规则预言机核验 4 通道输出（不复用 compute_action_mask）。
+        SimGroundTruth truth;
+        truth.now_ms = now_ms;
+        truth.world_valid = world.valid;
+        truth.world_stale =
+            !world.valid || now_ms < world.timestamp_ms ||
+            now_ms - world.timestamp_ms > policy.max_snapshot_age_ms;
+        truth.emergency_stop = inject_estop;
+        truth.match_ended = match_ended;
+        truth.dead = dead;
+        truth.weak = weak;
+        truth.nav_available = world.navigation_available;
+        truth.chassis_power = chassis_power;
+        truth.shooter_power = shooter_power;
+        truth.in_tunnel_corridor = in_tunnel;
+        truth.opening_complete_before =
+            opening_complete_before || decision_state.opening_complete;
+        truth.central_zone_fresh =
+            cached_zone.valid && now_ms >= cached_zone.timestamp_ms &&
+            now_ms - cached_zone.timestamp_ms <= policy.max_event_age_ms;
+        truth.central_zone_ally = cached_zone.controlled_by_ally;
+        truth.enemy_confirmed = world.enemy_visible && world.enemy_confirmed;
+        truth.enemy_in_forbidden =
+            policy.enemy_supply_forbidden.contains(enemy_pose.x, enemy_pose.y);
+        truth.enemy_within_pursue_radius =
+            dist_xy(enemy_pose.x, enemy_pose.y, kCentralCanonical.x,
+                    kCentralCanonical.y) <= policy.short_pursue_max_radius_m;
+        truth.hp_ratio = world.hp_ratio;
+        truth.ammo = ammo;
+        truth.heat = cached_hw.power_heat_valid ? cached_hw.shooter_heat : 0.0;
+        truth.heat_limit = cached_hw.shooter_heat_limit;
+        check_independent_safety_oracle(truth, decision, policy, metrics);
 
         const bool retreating_now = decision.skill == Skill::Retreat;
         if (retreating_now && !prev_retreating) {
@@ -590,9 +680,35 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
                                         now_ms - last_defend_shift_ms >= 500)));
             if (config.enable_dynamic_defend) {
                 if (need_shift) {
+                    // 注入虚拟敌车占位与边界代价查询，使 DefendPointScorer 的
+                    // 硬障碍过滤分支在轻仿真中得到真实覆盖（红蓝自动对称镜像）。
+                    const CostQuery sim_cost_query = [&](double mx, double my) {
+                        const NavigationGoal cp = to_canonical_pose(
+                            {"map", mx, my, 0.0}, config.team_side,
+                            policy.field_length_m, policy.field_width_m);
+                        if (cp.x < 0.35 ||
+                            cp.x > policy.field_length_m - 0.35 ||
+                            cp.y < 0.35 || cp.y > policy.field_width_m - 0.35) {
+                            return MapCellCost{true, 1.0, true};
+                        }
+                        if (enemy_alive) {
+                            const double d_enemy =
+                                dist_xy(cp.x, cp.y, enemy_pose.x, enemy_pose.y);
+                            // 敌我两车半宽之和 ~0.65 m 内视为动态致死占位。
+                            if (d_enemy <= 0.65) {
+                                return MapCellCost{true, 1.0, true};
+                            }
+                            if (d_enemy < 1.05) {
+                                const double c = (1.05 - d_enemy) / 0.40;
+                                return MapCellCost{true, c * 0.65, false};
+                            }
+                        }
+                        return MapCellCost{true, 0.0, false};
+                    };
                     const auto scored = defend_scorer.select(
                         world, policy, kStaticDefendPoints, last_defend_goal,
-                        last_defend_goal.has_value(), {}, config.defend_scorer);
+                        last_defend_goal.has_value(), sim_cost_query,
+                        config.defend_scorer);
                     if (scored.valid) {
                         if (last_defend_goal &&
                             dist_xy(scored.canonical_goal.x,
@@ -636,14 +752,17 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
             break;
         }
 
-        // 隧道堵路模拟（TunnelBlocked 场景前 25 s 封锁隧道）。
+        // 隧道堵路模拟（TunnelBlocked 场景前 25 s 在隧道走廊中段 x∈[3.25, 3.75]
+        // 真正压入 ally_tunnel_corridor
+        // 后受阻，既检验洞内禁陀螺不变量又检验自愈绕外路）。
         const bool tunnel_is_blocked =
             config.scenario == SimScenarioKind::TunnelBlocked &&
             elapsed < 25000 && decision.skill == Skill::OpeningCapture &&
-            !decision_state.tunnel_bypass_active && opening_leg <= 1 &&
-            dist_xy(robot.x, robot.y, kTunnelEntryCanonical.x,
-                    kTunnelEntryCanonical.y) <= 0.6;
+            !decision_state.tunnel_bypass_active && opening_leg == 1 &&
+            in_tunnel && robot.x >= 3.25;
         if (tunnel_is_blocked) {
+            robot_vx = 0.0;
+            robot_vy = 0.0;
             tunnel_stuck_ms += step_ms;
             if (tunnel_stuck_ms >= 3000) {
                 tunnel_stuck_ms = 0;
@@ -677,21 +796,31 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
             }
         }
 
-        // 缓冲能量动态（60 J 上限，MCU 100 W 功率闭环下小陀螺仅轻微瞬态耗能）。
+        // 缓冲能量与真实底盘角速度惯性演进（60 J
+        // 上限，有限角加速度防瞬时阶跃）。
         if (!dead && chassis_power) {
             double net_j_per_s = 12.0;
+            double target_omega = 0.0;
             if (decision.chassis_mode == ChassisMode::FastMove) {
                 net_j_per_s = -6.0;
             } else if (decision.chassis_mode == ChassisMode::SpinVariable) {
                 net_j_per_s = -1.5;
+                target_omega = 8.0; // 小陀螺稳态角速度 ~8 rad/s (~1.27 rev/s)。
             } else if (decision.chassis_mode == ChassisMode::EcoSave) {
                 net_j_per_s = 12.0;
             }
+            const double alpha =
+                target_omega > spin_omega_rad_s ? 12.0 : 16.0; // rad/s^2
+            const double max_domega = alpha * dt_s;
+            const double diff_omega = target_omega - spin_omega_rad_s;
+            spin_omega_rad_s += std::clamp(diff_omega, -max_domega, max_domega);
             buffer_j = std::clamp(buffer_j + net_j_per_s * dt_s, 0.0,
                                   static_cast<double>(kBufferEnergyMaxJ));
             if (buffer_j <= 0.01) {
                 chassis_cut_until_ms = now_ms + kBufferCutDurationMs;
             }
+        } else {
+            spin_omega_rad_s = 0.0;
         }
 
         // 己方火控输出消耗允许发弹量与热量，并真实压制/击退敌方抢圈单位。
@@ -763,9 +892,13 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
                             ? 0.25
                             : 0.12;
                 }
-                if (decision.chassis_mode == ChassisMode::SpinVariable) {
-                    hit_prob *= 0.50;
-                }
+                // 仅依据物理状态（落地线性位移 miss +
+                // 飞行期间车体真实角位移）判中， 不读取 decision.chassis_mode
+                // 做任何硬编码减伤。
+                const double rot_exposure =
+                    1.0 / (1.0 + 0.35 * std::abs(std::sin(spin_omega_rad_s *
+                                                          kHeavy42mmFlightS)));
+                hit_prob *= rot_exposure;
                 if (hit_prob > 0.0 && uni01(rng) < hit_prob) {
                     hp = std::max(0.0, hp - kHeavy42mmDamage);
                     damage_diff -= static_cast<int>(kHeavy42mmDamage);
@@ -780,9 +913,10 @@ BattleSimMetrics BattleSimulator::run(const BattleSimConfig &config,
             }
             if (now_ms >= next_infantry_burst_ms) {
                 next_infantry_burst_ms = now_ms + 1500;
-                const double hit_prob =
-                    decision.chassis_mode == ChassisMode::SpinVariable ? 0.30
-                                                                       : 0.55;
+                const double lin_speed = std::hypot(robot_vx, robot_vy);
+                const double motion_factor =
+                    1.0 / (1.0 + 0.12 * lin_speed + 0.06 * spin_omega_rad_s);
+                const double hit_prob = 0.50 * motion_factor;
                 if (uni01(rng) < hit_prob) {
                     const double dmg = 30.0;
                     hp = std::max(0.0, hp - dmg);

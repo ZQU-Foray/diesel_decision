@@ -59,10 +59,19 @@ void print_summary_line(const std::string &label,
               << " | 控制度差=" << s.mean_control_diff
               << " | 控区=" << s.mean_central_control_s << "s"
               << " | 阵亡=" << s.mean_deaths
-              << " | 安全违规=" << s.total_safety_violations
+              << " | 独立安全预言机违规=" << s.total_safety_violations
               << " | 单帧=" << s.mean_decision_us << "us"
               << " | P99=" << s.max_p99_decision_us << "us"
               << " | 总耗时=" << s.total_wall_time_ms << "ms\n";
+}
+
+const char *build_mode_tag()
+{
+#ifdef NDEBUG
+    return "Release(NDEBUG)";
+#else
+    return "Non-Release(未启用NDEBUG)";
+#endif
 }
 
 void print_usage()
@@ -93,8 +102,9 @@ int main(int argc, char **argv)
                 return 1;
             }
         }
-        std::cout << "=== 同种子策略消融对照：重装42mm高压压制（" << matches
-                  << " 局）===\n";
+        std::cout << "=== 同种子策略消融对照：重装42mm高压压制（n=" << matches
+                  << ", seed=202700, 构建=" << build_mode_tag()
+                  << "；轻仿真仅作回归参考，不替代实图/Gazebo）===\n";
         BattleSimConfig full_cfg;
         full_cfg.scenario = SimScenarioKind::Heavy42mmPressure;
         full_cfg.seed = 202700;
@@ -180,8 +190,9 @@ int main(int argc, char **argv)
         SimScenarioKind::FaultInjection, SimScenarioKind::RespawnWeaknessCycle,
     };
 
-    std::cout << "=== Diesel RMUL 2027 3V3 轻量对局仿真基准（每场景 " << matches
-              << " 局）===\n";
+    std::cout << "=== Diesel RMUL 2027 3V3 轻量对局仿真基准（每场景 n="
+              << matches << ", seed=202700, 构建=" << build_mode_tag()
+              << "）===\n";
     for (const auto kind : scenarios) {
         BattleSimConfig cfg;
         cfg.scenario = kind;

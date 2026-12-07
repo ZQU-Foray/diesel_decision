@@ -34,6 +34,8 @@ void test_deterministic_reproducibility()
             "same seed must produce identical simulation metrics");
     require(a.safety_violations == 0,
             "standard match must have zero safety violations");
+    require(a.tunnel_corridor_ticks > 0,
+            "standard match must actually enter ally_tunnel_corridor");
     require(a.central_control_time_s > 60.0,
             "sentry must hold central zone for meaningful duration");
     require(a.first_capture_time_s > 0.0 && a.first_capture_time_s < 60.0,
@@ -78,6 +80,9 @@ void test_specialized_scenarios()
     const auto tunnel_m = sim.run(tunnel_cfg);
     require(tunnel_m.safety_violations == 0,
             "tunnel blocked scenario must keep zero safety violations");
+    require(tunnel_m.tunnel_corridor_ticks >= 20,
+            "tunnel blocked scenario must enter ally_tunnel_corridor before "
+            "bypass");
     require(tunnel_m.tunnel_bypass_triggered,
             "blocked tunnel must trigger outer-route bypass");
     require(tunnel_m.first_capture_time_s > 0.0,

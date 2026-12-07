@@ -67,6 +67,7 @@ struct BattleSimMetrics {
     std::uint32_t weakness_recoveries = 0;
     std::uint32_t death_count = 0;
     std::uint32_t dodge_reposition_count = 0;
+    std::uint32_t tunnel_corridor_ticks = 0;
     bool tunnel_bypass_triggered = false;
     bool tunnel_buff_acquired = false;
     double endgame_central_ratio = 0.0;
@@ -92,9 +93,11 @@ struct BattleSimBatchSummary {
     double total_wall_time_ms = 0.0;
 };
 
-/// 2027 RMUL 3V3 轻量 2D 区域对局仿真器：
-/// 直接驱动本仓真实 StateEstimator、compute_action_mask、run_decision 与
-/// DefendPointScorer，按 1 Hz / 3 Hz / 10 Hz 真实协议周期更新分通道观测。
+/// 2027 RMUL 3V3 轻量 2D
+/// 区域对局仿真器（状态机、看门狗与独立安全不变量回归台）： 直接驱动本仓真实
+/// StateEstimator、run_decision 与 DefendPointScorer， 按 1 Hz / 3 Hz / 10 Hz
+/// 真实协议周期更新分通道观测；不包含 FailureRecovery、 SkillExecutor
+/// 行为树或真实栅格 A*（全栈实图闭环见 diesel_real_map_integration_test）。
 class BattleSimulator {
   public:
     BattleSimMetrics run(const BattleSimConfig &config,
