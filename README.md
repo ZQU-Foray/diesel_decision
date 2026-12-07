@@ -38,6 +38,17 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
      3. 动态障碍堵死红方隧道出口 → `FailureRecovery` 触发 `TunnelBypassed` → 后端关闭隧道区域 → 真实 A* 规划绕红方高地南侧外路抵达中央区；
      4. 真实中央区静态防守点被动态障碍占位 → `DefendPointScorer` 查询真实膨胀代价图避开障碍、选出可达安全点并由 `NavEngine` 无碰撞抵达。
 
+> **M3-A 验证状态（2026-12-07）**：分支 `feat/rmul2027-m3a-realmap`（`1e274b4`）已在**本机 Ubuntu ROS 2 Jazzy**
+> 全新目录 `~/foray_build/diesel_m3a`（命令传 `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`，
+> 注：GitHub CI 不含外部 `diesel_navigation` 仓，CI 仅覆盖不含导航适配器的子集）完成验收：
+> - `ctest` **13/13 PASS**（22.81 s，含 `#13 diesel_real_map_integration_test`）；
+> - `diesel_real_map_demo` 4 场景全程实体墙碰撞=0、动态障碍碰撞=0：
+>   红方穿洞 `9.15 s / 7.06 m`（A3 命中 2 帧、最小净空 `0.258 m`）、蓝方镜像 `9.15 s / 7.05 m`（A3 命中 2 帧、最小净空 `0.259 m`）、
+>   堵洞绕外路 `16.65 s / 9.95 m`（3.4 s 触发绕外路并关闭隧道、最低 `Y = 2.63 m`、最小净空 `0.238 m`）、
+>   中央区动态避障换点 4 选 4 达（距动态障碍 `0.65–0.93 m`）；
+> - `scripts/analyze_trace.py /tmp/real_bypass.jsonl` 中文复盘时间轴正常、`smoke_ros_runtime.py`（OK）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
+> - **待实车/Gazebo 关注项**：实测拐角最小实体墙净空 `0.238–0.259 m` 略小于 593 mm 车体半宽 `0.2965 m`（源于 `diesel_navigation` `shared.yaml` 当前 `inflation_span=1.2` 与 `guard_floor_ratio=0.6`），进入 Gazebo / 实车联调时须联动调大膨胀梯度或拐角降速。
+
 ## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 冻结）
 
 基于 M2 轻仿真基准对「重装 42mm 高压压制」场景的定量诊断，在不破坏 M1/M2 接口的前提下补齐：

@@ -16,7 +16,7 @@ Decision: 在 `feat/rmul2027-m3a-realmap` 分支先推进 M3-A（真实 STEP 地
 
 Breaking Changes: 无破坏性 API 变更；`enemy_supply_forbidden` 默认矩形由 `y_max=2.50` 校准为官方 STEP `2.00`，`retreat_point` 默认由 `(0.8, 7.2)` 校准为 `(1.25, 6.75)`，向后兼容既有测试与冒烟脚本。
 
-Validation: 本条为 M3-A 需求冻结与坐标校准提交；后续完成后端扩展与真实地图闭环测试后，执行全量本机静态检查及 Ubuntu ROS 2 Jazzy `colcon build` + `ctest`（预期 13/13）+ 两项 ROS 冒烟验收。
+Validation: 2026-12-07 已在本机 Ubuntu ROS 2 Jazzy `~/foray_build/diesel_m3a`（显式传入 `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）完成全量实测验收（用户截图确认）：`ctest` **13/13 PASS**（22.81 s，含 `#13 diesel_real_map_integration_test`）；`diesel_real_map_demo` 4 场景全程静/动态碰撞=0，红/蓝穿洞均为 `9.15 s` 且精确对称（`7.06 m` vs `7.05 m`，均命中 A3 窗口 2 帧、洞内禁陀螺 0 违规、出洞解锁小陀螺），堵洞场景在 `3.4 s` 触发 `TunnelBypassed` 并关闭后端隧道后沿红方高地南侧（最低 `Y = 2.63 m`）`9.95 m` 抵达并占领中央区，中央区动态避障场景在 8 s 内完成 4 次安全换点（距动态障碍 `0.65–0.93 m`）；`analyze_trace.py` 中文复盘与两项 ROS 冒烟（`smoke_ros_runtime.py` OK、`smoke_diesel_ros_runtime.py` PASS）全部通过；本机 44 个 C++ 文件 `clang-format`、GCC 15 `-Wall -Wextra -Wpedantic` 与 `ruff` 全绿。同时实测暴露出一项真实物理标定提醒：高地拐角处最小实体墙净空为 `0.238–0.259 m`（小于 593 mm 车体半宽 `0.2965 m`，对应 `diesel_navigation` `shared.yaml` 的 `inflation_span=1.2` / `guard_floor_ratio=0.6`），后续进入 Gazebo 3D（M3-B）与实车联调时需协同调整导航膨胀与拐角降速参数。
 
 ## Decision
 

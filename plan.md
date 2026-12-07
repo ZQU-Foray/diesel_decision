@@ -10,7 +10,7 @@
 - [x] Commit 1：冻结 M3-A 需求与工程决策，按官方 `RMUL2027_3V3_V1.0.0.stp` 校准 `retreat_point`、`enemy_supply_forbidden` 与参考开局路点
 - [x] Commit 2：扩展 `DieselNavigationBackend`（静态底图与动态障碍分离、运行时 `set_tunnel_enabled`、膨胀 `query_map_`、`current_path()`），同步接入 `diesel_decision_node` 与单测
 - [x] Commit 3：新增真实 STEP 地图全链路闭环测试 `test/real_map_integration_test.cpp` 与中文诊断 CLI `examples/real_map_demo.cpp`（4 场景 + 黑匣子导出）
-- [ ] 本机 `clang-format` / `ruff` / GCC 15 全量严检与 Ubuntu ROS 2 Jazzy `colcon build` + `ctest`（预期 13/13）+ `diesel_real_map_demo` + 两项 ROS 冒烟实测验收
+- [x] 本机 `clang-format` / `ruff` / GCC 15 全量严检与 Ubuntu ROS 2 Jazzy `~/foray_build/diesel_m3a` `colcon build` + `ctest` **13/13 PASS**（22.81 s）+ `diesel_real_map_demo` + `analyze_trace.py` + 两项 ROS 冒烟实测验收（2026-12-07 用户截图确认）
 
 ## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 启动）
 
@@ -285,7 +285,7 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M3A_IMPLEMENTED_PENDING_UBUNTU_VALIDATION
+M3A_UBUNTU_VALIDATED_13_OF_13_PENDING_PR2_REVIEW_FIXES
 
 ## Before Snapshot
 
