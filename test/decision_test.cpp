@@ -292,6 +292,60 @@ void test_2027_dynamic_utility_and_short_pursue()
                 threat_retreat.reason == DecisionReason::HighThreatRetreat &&
                 threat_retreat.chassis_mode == ChassisMode::SpinVariable,
             "42mm heavy hit at 50% HP must trigger early HighThreatRetreat");
+
+    // 7. 连续撤退效用三维度调制验证（剩余时间、控制度差、连续受击 DPS）：
+    // (a) 剩余 10 s 血量 20%，但控制度大幅领先 +100 -> 平滑恢复撤退保命。
+    w.derived.heavy_hit_recent = false;
+    w.derived.under_fire = false;
+    w.derived.recent_dps = 0.0;
+    w.hp_ratio = 0.20;
+    w.metrics.stage_remain_time_s = 10;
+    w.metrics.ally_control_degree = 220;
+    w.metrics.enemy_control_degree = 120;
+    DecisionState lead_state;
+    lead_state.opening_complete = true;
+    require(run_decision(w, 10100, lead_state, config).skill == Skill::Retreat,
+            "comfortable +100 control lead in endgame must allow retreat");
+
+    // (b) 剩余 24 s（> 约 10.6 s 往返补给耗时）且打平 -> 仍优先撤退回满返场。
+    w.metrics.stage_remain_time_s = 24;
+    w.metrics.ally_control_degree = 120;
+    w.metrics.enemy_control_degree = 120;
+    w.hp_ratio = 0.25;
+    DecisionState early_end_state;
+    early_end_state.opening_complete = true;
+    require(run_decision(w, 10100, early_end_state, config).skill ==
+                Skill::Retreat,
+            "24s remaining with time to heal and return must still retreat");
+
+    // (c) 剩余 18 s 打平血量 28%：无受击 DPS 时留圈防守，高连续 DPS (160 HP/s)
+    // 抬高撤退效用转为撤退。
+    w.metrics.stage_remain_time_s = 18;
+    w.hp_ratio = 0.28;
+    w.derived.recent_dps = 0.0;
+    DecisionState dps_low_state;
+    dps_low_state.opening_complete = true;
+    require(run_decision(w, 10100, dps_low_state, config).skill ==
+                Skill::DefendCentral,
+            "18s tied with 0 DPS must hold central zone");
+    w.derived.recent_dps = 160.0;
+    DecisionState dps_high_state;
+    dps_high_state.opening_complete = true;
+    require(run_decision(w, 10100, dps_high_state, config).skill ==
+                Skill::Retreat,
+            "18s tied under 160 HP/s continuous DPS must shift utility to "
+            "Retreat");
+
+    // (d) 剩余 10 s 打平极低血 (10%)：往返补给(~10.6
+    // s)来不及返场，继续死守中央区。
+    w.metrics.stage_remain_time_s = 10;
+    w.hp_ratio = 0.10;
+    w.derived.recent_dps = 0.0;
+    DecisionState final_tie_state;
+    final_tie_state.opening_complete = true;
+    require(run_decision(w, 10100, final_tie_state, config).skill ==
+                Skill::DefendCentral,
+            "10s tied at 10% HP must hold central since retreat cannot return");
 }
 
 void test_reason_follows_winner_and_names()
