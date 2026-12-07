@@ -109,18 +109,33 @@ void test_gate_rejects_bypass_and_clamps_channels()
                 forged_result.reason == DecisionReason::MaskedAction,
             "safety gate must reject unconfirmed target even with forged mask");
 
-    // 隧道走廊中伪造小陀螺必须被安全门钳位为 AlignStraight。
+    // 隧道走廊中伪造小陀螺必须被安全门钳位为 AlignStraight；
+    // 无已确认敌方目标时，伪造的 BurstFull 必须被 L5-c 钳位为 HoldFire。
     world.derived.in_tunnel_corridor = true;
     Decision spin_in_tunnel{Skill::Patrol, DecisionReason::DefaultPatrol,
                             ChassisMode::SpinVariable, AimPolicy::Scan360,
                             FirePolicy::BurstFull};
     const Decision clamped_tunnel =
         enforce_safety(world, mask, spin_in_tunnel, 1000);
-    require(clamped_tunnel.chassis_mode == ChassisMode::AlignStraight,
-            "safety gate must clamp SpinVariable to AlignStraight in tunnel");
+    require(clamped_tunnel.chassis_mode == ChassisMode::AlignStraight &&
+                clamped_tunnel.fire_policy == FirePolicy::HoldFire,
+            "safety gate must clamp SpinVariable in tunnel and HoldFire "
+            "without confirmed enemy");
 
-    // 缓冲能量低于 25 J 时（非隧道）必须钳位为 EcoSave。
     world.derived.in_tunnel_corridor = false;
+    world.enemy_visible = true;
+    world.enemy_confirmed = false;
+    require(
+        enforce_safety(world, mask, spin_in_tunnel, 1000).fire_policy ==
+            FirePolicy::HoldFire,
+        "safety gate must hold fire when target is visible but unconfirmed");
+    world.enemy_confirmed = true;
+    require(enforce_safety(world, mask, spin_in_tunnel, 1000).fire_policy ==
+                FirePolicy::BurstFull,
+            "safety gate must allow BurstFull when enemy is confirmed and heat "
+            "is safe");
+
+    // 缓冲能量低于 25 J 时（非隧道）必须钳位为 EcoSave，近热限钳位 HoldFire。
     world.hardware.power_heat_valid = true;
     world.hardware.power_heat_timestamp_ms = 950;
     world.hardware.buffer_energy_j = 15;
@@ -229,9 +244,11 @@ void test_2027_dynamic_utility_and_short_pursue()
     require(run_decision(w, 10100, state, config).skill == Skill::DefendCentral,
             "target in enemy supply forbidden zone must not trigger pursue");
 
-    // 5. 残局最后 10 s 血量降到 20% 但控制度胶着 -> 拼死守中央区不逃跑。
+    // 5. 残局最后 10 s 血量降到 20% 但控制度胶着 -> 拼死守中央区不逃跑；
+    // 无已确认目标时必须 HoldFire，确认目标后放行 BurstFull。
     w.enemy_visible = false;
     w.enemy_confirmed = false;
+    w.derived.has_tunnel_cooling_buff = true;
     w.hp_ratio = 0.20;
     w.metrics.match_time_valid = true;
     w.metrics.match_time_timestamp_ms = 9500;
@@ -240,11 +257,38 @@ void test_2027_dynamic_utility_and_short_pursue()
     w.metrics.score_timestamp_ms = 9800;
     w.metrics.ally_control_degree = 120;
     w.metrics.enemy_control_degree = 110;
+    const auto endgame_no_target = run_decision(w, 10100, state, config);
+    require(endgame_no_target.skill == Skill::DefendCentral &&
+                endgame_no_target.reason ==
+                    DecisionReason::EndgameHoldCentral &&
+                endgame_no_target.fire_policy == FirePolicy::HoldFire,
+            "endgame without confirmed enemy must hold central with HoldFire");
+
+    w.enemy_visible = true;
+    w.enemy_confirmed = true;
+    w.target_goal = NavigationGoal{"map", 10.5, 1.0, 0.0};
+    w.target_timestamp_ms = 10050;
     const auto endgame_hold = run_decision(w, 10100, state, config);
     require(endgame_hold.skill == Skill::DefendCentral &&
                 endgame_hold.reason == DecisionReason::EndgameHoldCentral &&
                 endgame_hold.fire_policy == FirePolicy::BurstFull,
-            "endgame close match must hold central zone instead of retreating");
+            "endgame with confirmed enemy must hold central with BurstFull");
+    w.derived.has_tunnel_cooling_buff = false;
+
+    // 5b. 非残局低弹量 (<= 200) 即使敌方踩圈也必须严格节流 Conserve。
+    w.metrics.stage_remain_time_s = 120;
+    w.hp_ratio = 0.80;
+    w.ammo = 199;
+    w.central_zone.enemy_activating = true;
+    DecisionState conserve_state;
+    conserve_state.opening_complete = true;
+    require(run_decision(w, 10100, conserve_state, config).fire_policy ==
+                FirePolicy::Conserve,
+            "ammo <= conserve_ammo_threshold outside endgame must Conserve");
+    w.ammo = 750;
+    w.central_zone.enemy_activating = false;
+    w.enemy_visible = false;
+    w.enemy_confirmed = false;
 
     // 6. 非残局遭受 42mm 重装打击且血量 50% -> 提前触发 HighThreatRetreat。
     w.metrics.stage_remain_time_s = 120;
@@ -258,6 +302,54 @@ void test_2027_dynamic_utility_and_short_pursue()
                 threat_retreat.reason == DecisionReason::HighThreatRetreat &&
                 threat_retreat.chassis_mode == ChassisMode::SpinVariable,
             "42mm heavy hit at 50% HP must trigger early HighThreatRetreat");
+
+    // 7. 连续撤退效用三维度调制验证（剩余时间、控制度差、连续受击 DPS）。
+    w.derived.heavy_hit_recent = false;
+    w.derived.under_fire = false;
+    w.derived.recent_dps = 0.0;
+    w.hp_ratio = 0.20;
+    w.metrics.stage_remain_time_s = 10;
+    w.metrics.ally_control_degree = 220;
+    w.metrics.enemy_control_degree = 120;
+    DecisionState lead_state;
+    lead_state.opening_complete = true;
+    require(run_decision(w, 10100, lead_state, config).skill == Skill::Retreat,
+            "comfortable +100 control lead in endgame must allow retreat");
+
+    w.metrics.stage_remain_time_s = 24;
+    w.metrics.ally_control_degree = 120;
+    w.metrics.enemy_control_degree = 120;
+    w.hp_ratio = 0.25;
+    DecisionState early_end_state;
+    early_end_state.opening_complete = true;
+    require(run_decision(w, 10100, early_end_state, config).skill ==
+                Skill::Retreat,
+            "24s remaining with time to heal and return must still retreat");
+
+    w.metrics.stage_remain_time_s = 18;
+    w.hp_ratio = 0.28;
+    w.derived.recent_dps = 0.0;
+    DecisionState dps_low_state;
+    dps_low_state.opening_complete = true;
+    require(run_decision(w, 10100, dps_low_state, config).skill ==
+                Skill::DefendCentral,
+            "18s tied with 0 DPS must hold central zone");
+    w.derived.recent_dps = 160.0;
+    DecisionState dps_high_state;
+    dps_high_state.opening_complete = true;
+    require(run_decision(w, 10100, dps_high_state, config).skill ==
+                Skill::Retreat,
+            "18s tied under 160 HP/s continuous DPS must shift utility to "
+            "Retreat");
+
+    w.metrics.stage_remain_time_s = 10;
+    w.hp_ratio = 0.10;
+    w.derived.recent_dps = 0.0;
+    DecisionState final_tie_state;
+    final_tie_state.opening_complete = true;
+    require(run_decision(w, 10100, final_tie_state, config).skill ==
+                Skill::DefendCentral,
+            "10s tied at 10% HP must hold central since retreat cannot return");
 }
 
 void test_reason_follows_winner_and_names()

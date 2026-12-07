@@ -33,8 +33,14 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         enforce_safety(world, state, raw_mask,
                        {Skill::Hold, DecisionReason::Selected}, now_ms, config);
 
-    if (probe.reason == DecisionReason::EmergencyStop ||
-        probe.reason == DecisionReason::InvalidWorld ||
+    if (probe.reason == DecisionReason::EmergencyStop) {
+        // 急停切断底盘动力后缓冲能量会回满，清掉节能锁存避免恢复后残留误降功率；
+        // 保留 retreat_active / weakness_recovery_active 不被急停错误解除。
+        state.eco_save_active = false;
+        return probe;
+    }
+
+    if (probe.reason == DecisionReason::InvalidWorld ||
         probe.reason == DecisionReason::StaleWorld ||
         probe.reason == DecisionReason::LifecycleUnknown) {
         return probe;
@@ -112,6 +118,9 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
                    world.derived.heavy_hit_recent) {
             state.eco_save_active = false;
         }
+    } else {
+        // 功率热量通道断流过期后清除陈旧节能锁存，恢复时以实时缓冲能量为准。
+        state.eco_save_active = false;
     }
 
     // 统一经过 L5-b -> L5-a -> L5-c，不再绕开战术层。

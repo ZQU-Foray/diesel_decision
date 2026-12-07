@@ -246,6 +246,14 @@ void test_buffer_energy_hysteresis_and_heavy_suppression()
 
     world.hardware.buffer_energy_j = 20;
     (void)run_decision(world, 1000, state, cfg);
+    world.emergency_stop = true;
+    (void)run_decision(world, 1000, state, cfg);
+    require(!state.eco_save_active,
+            "emergency stop must clear stale eco_save_active latch");
+    world.emergency_stop = false;
+
+    world.hardware.buffer_energy_j = 20;
+    (void)run_decision(world, 1000, state, cfg);
     world.hardware.buffer_energy_j = 28;
     world.derived.heavy_hit_recent = true;
     d = run_decision(world, 1000, state, cfg);
@@ -254,8 +262,9 @@ void test_buffer_energy_hysteresis_and_heavy_suppression()
             "recent 42mm hit above hard floor must release EcoSave hysteresis");
     world.derived.heavy_hit_recent = false;
 
-    // 2. 开局出隧道后必须解除禁陀螺：洞内/无定位保持 AlignStraight，
-    //    驶出洞进入中央区等占领时切 SpinVariable。
+    // 2. 开局出隧道后必须解除禁陀螺：洞内与 X 方向入口缓冲带保持
+    // AlignStraight，
+    //    但高地南侧 (y < 7.05) 不应被误锁，驶出洞进中央区切 SpinVariable。
     DecisionConfig open_cfg = cfg;
     open_cfg.opening_enabled = true;
     DecisionState open_state;
@@ -268,6 +277,23 @@ void test_buffer_energy_hysteresis_and_heavy_suppression()
     require(in_tun.skill == Skill::OpeningCapture &&
                 in_tun.chassis_mode == ChassisMode::AlignStraight,
             "OpeningCapture inside tunnel must enforce AlignStraight");
+
+    // 仅沿 X 方向外扩 0.35 m：(2.70, 7.46) 对正入口锁直行；(3.50, 6.80)
+    // 在高地南侧不误锁。
+    open_w.derived.in_tunnel_corridor = false;
+    open_w.robot_pose = NavigationGoal{"map", 2.70, 7.46, 0.0};
+    require(run_decision(open_w, 1000, open_state, open_cfg).chassis_mode ==
+                ChassisMode::AlignStraight,
+            "X-axis tunnel approach must align straight");
+    open_w.robot_pose = NavigationGoal{"map", 3.50, 6.80, 0.0};
+    open_w.enemy_visible = false;
+    open_w.enemy_confirmed = false;
+    require(run_decision(open_w, 1000, open_state, open_cfg).chassis_mode ==
+                ChassisMode::FastMove,
+            "south of highland outside tunnel Y range must not lock "
+            "AlignStraight");
+    open_w.enemy_visible = true;
+    open_w.enemy_confirmed = true;
 
     open_w.derived.in_tunnel_corridor = false;
     open_w.robot_pose = NavigationGoal{"map", 6.0, 4.0, 0.0};

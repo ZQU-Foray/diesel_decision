@@ -185,9 +185,9 @@ struct CentralZoneObservation {
     ZoneControl control = ZoneControl::Neutral;
 };
 
-/// 中央区观测必须独立新鲜；0x0101 原生频率为 1 Hz（协议表 1-5 第 5 页）。
-inline bool central_zone_usable(const CentralZoneObservation &zone,
-                                std::uint64_t now_ms, std::uint64_t max_age_ms)
+/// 检查中央区观测字段本身是否存在非法枚举或越界进度（> 5）；
+/// 区分“单通道 1 Hz 包丢包超时”与“数据损坏/时钟倒退”。
+inline bool central_zone_fields_valid(const CentralZoneObservation &zone)
 {
     const bool valid_activation = zone.activation == ZoneActivation::None ||
                                   zone.activation == ZoneActivation::Ally ||
@@ -196,9 +196,23 @@ inline bool central_zone_usable(const CentralZoneObservation &zone,
     const bool valid_control = zone.control == ZoneControl::Neutral ||
                                zone.control == ZoneControl::Ally ||
                                zone.control == ZoneControl::Enemy;
-    return zone.valid && valid_activation && valid_control &&
-           zone.ally_progress <= 5 && zone.enemy_progress <= 5 &&
-           now_ms >= zone.timestamp_ms &&
+    return valid_activation && valid_control && zone.ally_progress <= 5 &&
+           zone.enemy_progress <= 5;
+}
+
+/// 中央区观测存在字段越界、非法枚举或未来时间戳时判定损坏，必须 fail-closed。
+inline bool central_zone_corrupted(const CentralZoneObservation &zone,
+                                   std::uint64_t now_ms)
+{
+    return !central_zone_fields_valid(zone) ||
+           (zone.valid && now_ms < zone.timestamp_ms);
+}
+
+/// 中央区观测必须独立新鲜；0x0101 原生频率为 1 Hz（协议表 1-5 第 5 页）。
+inline bool central_zone_usable(const CentralZoneObservation &zone,
+                                std::uint64_t now_ms, std::uint64_t max_age_ms)
+{
+    return zone.valid && !central_zone_corrupted(zone, now_ms) &&
            now_ms - zone.timestamp_ms <= max_age_ms;
 }
 

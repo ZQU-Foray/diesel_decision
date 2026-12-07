@@ -1,6 +1,7 @@
 #include "diesel/decision/decision.hpp"
 #include "diesel/decision/state_estimator.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -8,12 +9,16 @@
 namespace diesel::decision {
 namespace {
 
-// 残局判定：当距离终场 <= endgame_time_s
-// 且控制度差在可争夺范围内，优先死守/抢中央区。
-constexpr int kCloseControlDegreeMargin = 60;
+// 控制度安全领先上界（0x0003 双方开局各 600，赛规 §3.3.4.2 第 37 页）：
+// 领先达到 120 时远超 30 s 残局最大可翻盘量，连续残局压制权重归零，优先保命。
+constexpr double kSafeControlLead = 120.0;
+// 残局连续权重判定为 EndgameHoldCentral / BurstFull 的诊断阈值。
+constexpr double kEndgameDiagnosticThreshold = 0.45;
 // 2027 协议附录二（79 页）：1 号为重装机器人（42mm 单发 200 伤）。
 constexpr std::uint8_t kHeavyRobotNumber = 1;
-// 进出 820 mm 隧道时的车体半宽（0.30 m）+ 对正余量。
+// 进出 820 mm 隧道沿穿越主轴（X 方向）的对正缓冲余量：车体半宽 0.30 m + 0.05
+// m。 仅沿 X 轴外扩，不向南北实体高地墙外扩，避免复活动线或高地南侧被误锁
+// AlignStraight。
 constexpr double kTunnelApproachMarginM = 0.35;
 
 bool near_ally_tunnel(const WorldSnapshot &world, std::uint64_t now_ms,
@@ -34,35 +39,52 @@ bool near_ally_tunnel(const WorldSnapshot &world, std::uint64_t now_ms,
                           config.field_length_m, config.field_width_m);
     const RectZone padded{
         config.ally_tunnel_corridor.min_x - kTunnelApproachMarginM,
-        config.ally_tunnel_corridor.min_y - kTunnelApproachMarginM,
+        config.ally_tunnel_corridor.min_y,
         config.ally_tunnel_corridor.max_x + kTunnelApproachMarginM,
-        config.ally_tunnel_corridor.max_y + kTunnelApproachMarginM};
+        config.ally_tunnel_corridor.max_y};
     return padded.contains(canonical.x, canonical.y);
 }
 
-bool is_endgame_central_critical(const WorldSnapshot &world,
-                                 std::uint64_t now_ms,
-                                 const DecisionConfig &config)
+/// 计算 [0, 1] 连续残局控区权重，由剩余时间与控制度差共同平滑调制：
+/// RMUL 2027 中央区至补给区往返约 14 m（~7 s）+ 10% 回满（25%/s 约 3.6 s）
+/// 合计约 10.6 s，故在最后 2 * endgame_time_s（默认 30 s）窗内线性提升权重。
+double compute_endgame_hold_weight(const WorldSnapshot &world,
+                                   std::uint64_t now_ms,
+                                   const DecisionConfig &config)
 {
     if (!config.opening_enabled) {
-        return false;
+        return 0.0;
     }
     const bool time_fresh = channel_fresh(world.metrics.match_time_valid,
                                           world.metrics.match_time_timestamp_ms,
                                           now_ms, config.max_event_age_ms);
-    if (!time_fresh ||
-        world.metrics.stage_remain_time_s > config.endgame_time_s) {
-        return false;
+    if (!time_fresh) {
+        return 0.0;
     }
+    const double window_s =
+        std::max(1.0, 2.0 * static_cast<double>(config.endgame_time_s));
+    const double remain_s =
+        static_cast<double>(world.metrics.stage_remain_time_s);
+    if (remain_s >= window_s) {
+        return 0.0;
+    }
+    const double time_urgency =
+        std::clamp((window_s - remain_s) / window_s, 0.0, 1.0);
+
     const bool score_fresh = channel_fresh(world.metrics.score_valid,
                                            world.metrics.score_timestamp_ms,
                                            now_ms, config.max_medium_age_ms);
-    if (!score_fresh) {
-        return true;
+    double contest_urgency = 1.0;
+    if (score_fresh) {
+        const double diff =
+            static_cast<double>(world.metrics.ally_control_degree) -
+            static_cast<double>(world.metrics.enemy_control_degree);
+        contest_urgency =
+            std::clamp(1.0 - std::max(0.0, diff) / kSafeControlLead, 0.0, 1.0);
+    } else if (remain_s > static_cast<double>(config.endgame_time_s)) {
+        contest_urgency = 0.0;
     }
-    const int diff = static_cast<int>(world.metrics.ally_control_degree) -
-                     static_cast<int>(world.metrics.enemy_control_degree);
-    return diff <= kCloseControlDegreeMargin;
+    return time_urgency * contest_urgency;
 }
 
 ChassisMode select_chassis_mode(Skill skill, const WorldSnapshot &world,
@@ -148,8 +170,10 @@ FirePolicy select_fire_policy(Skill skill, const WorldSnapshot &world,
                               std::uint64_t now_ms,
                               const DecisionConfig &config, bool endgame)
 {
-    if (skill == Skill::RecoverWeakness ||
-        world.robot_life_state != RobotLifeState::Alive || world.ammo <= 0 ||
+    // 无已确认敌方目标或停机/虚弱/无弹/断电时一律 fail-closed 停火。
+    if (skill == Skill::Hold || skill == Skill::RecoverWeakness ||
+        world.robot_life_state != RobotLifeState::Alive ||
+        !world.enemy_visible || !world.enemy_confirmed || world.ammo <= 0 ||
         !world.hardware.shooter_power_on) {
         return FirePolicy::HoldFire;
     }
@@ -162,16 +186,17 @@ FirePolicy select_fire_policy(Skill skill, const WorldSnapshot &world,
                           world.hardware.shooter_heat_limit) {
         return FirePolicy::HoldFire;
     }
+    // 允许发弹量 <= 节流阈值（默认 200 /
+    // 750）时严格节流点射，仅终局决胜允许豁免。
+    if (world.ammo <= config.conserve_ammo_threshold && !endgame) {
+        return FirePolicy::Conserve;
+    }
     const bool heavy_threat = world.target_robot_id == kHeavyRobotNumber ||
                               world.derived.heavy_hit_recent;
     if (world.derived.has_tunnel_cooling_buff ||
         world.central_zone.enemy_activating ||
-        skill == Skill::RecaptureCentral || endgame ||
-        (heavy_threat && world.ammo > config.conserve_ammo_threshold)) {
+        skill == Skill::RecaptureCentral || endgame || heavy_threat) {
         return FirePolicy::BurstFull;
-    }
-    if (world.ammo <= config.conserve_ammo_threshold) {
-        return FirePolicy::Conserve;
     }
     return FirePolicy::Conserve;
 }
@@ -202,13 +227,24 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
                                          Skill::Patrol,
                                          Skill::Pursue};
 
-    const bool endgame = is_endgame_central_critical(world, now_ms, config);
+    const double endgame_weight =
+        compute_endgame_hold_weight(world, now_ms, config);
+    const bool endgame = endgame_weight >= kEndgameDiagnosticThreshold;
+    const double dps_norm =
+        std::clamp(world.derived.recent_dps /
+                       std::max(1.0, config.high_dps_retreat_threshold),
+                   0.0, 2.0);
+    // 42mm 单发 200 伤（50% 满血）叠加 0.6 连续威胁系数。
+    const double threat_pressure = std::clamp(
+        dps_norm + (world.derived.heavy_hit_recent ? 0.6 : 0.0), 0.0, 2.0);
     const bool high_threat =
         world.derived.heavy_hit_recent ||
         world.derived.recent_dps >= config.high_dps_retreat_threshold;
     const bool low_hp = world.hp_ratio <= config.retreat_hp_ratio;
     const bool threat_retreat =
         high_threat && world.hp_ratio <= config.high_threat_retreat_hp_ratio;
+    const bool central_task_available = mask.allows(Skill::DefendCentral) ||
+                                        mask.allows(Skill::RecaptureCentral);
 
     Skill best = Skill::Hold;
     double best_score = 0.0;
@@ -235,21 +271,24 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
             break;
         case Skill::Retreat:
             if (state.retreat_active || low_hp || threat_retreat) {
-                if (endgame && (mask.allows(Skill::DefendCentral) ||
-                                mask.allows(Skill::RecaptureCentral))) {
-                    // 残局优先拼控制区，撤退降权至中央任务之下。
-                    score = 40.0;
+                const double hp_deficit =
+                    std::clamp(1.0 - world.hp_ratio, 0.0, 1.0);
+                if (config.opening_enabled) {
+                    const double endgame_suppress =
+                        central_task_available ? 180.0 * endgame_weight : 0.0;
+                    score = std::max(10.0, 185.0 + 55.0 * hp_deficit +
+                                               35.0 * threat_pressure -
+                                               endgame_suppress);
                 } else if (state.retreat_active) {
-                    // 撤退滞回锁存期间严格优先于常规进攻评分。
                     const double floor_score =
                         static_cast<double>(
                             config.pursue_score > 0 ? config.pursue_score : 0) +
                         200.0;
-                    score = floor_score + (1.0 - world.hp_ratio) * 50.0;
-                } else if (config.opening_enabled) {
-                    score = 200.0 + (1.0 - world.hp_ratio) * 50.0;
+                    score = floor_score + hp_deficit * 50.0 +
+                            threat_pressure * 20.0;
                 } else {
-                    score = static_cast<double>(config.retreat_score);
+                    score = static_cast<double>(config.retreat_score) +
+                            threat_pressure * 10.0;
                 }
                 if (low_hp) {
                     reason = DecisionReason::LowHp;
@@ -273,18 +312,25 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
                 score = 140.0 +
                         static_cast<double>(world.central_zone.enemy_progress) *
                             8.0 +
-                        (endgame ? 100.0 : 0.0);
+                        120.0 * endgame_weight;
                 reason = endgame ? DecisionReason::EndgameHoldCentral
                                  : DecisionReason::CentralZoneRecapture;
             }
             break;
         case Skill::DefendCentral:
             if (config.opening_enabled && state.opening_complete) {
-                score = 120.0 +
-                        (world.central_zone.enemy_activating ? 35.0 : 0.0) +
-                        (endgame ? 100.0 : 0.0);
-                reason = endgame ? DecisionReason::EndgameHoldCentral
-                                 : DecisionReason::CentralZoneDefending;
+                const bool zone_usable = central_zone_usable(
+                    world.central_zone, now_ms, config.max_event_age_ms);
+                if (zone_usable) {
+                    score = 120.0 +
+                            (world.central_zone.enemy_activating ? 35.0 : 0.0) +
+                            120.0 * endgame_weight;
+                    reason = endgame ? DecisionReason::EndgameHoldCentral
+                                     : DecisionReason::CentralZoneDefending;
+                } else {
+                    score = 100.0 + 120.0 * endgame_weight;
+                    reason = DecisionReason::CentralZoneUnobserved;
+                }
             }
             break;
         case Skill::Pursue:
