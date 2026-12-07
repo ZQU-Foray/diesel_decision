@@ -2,6 +2,18 @@
 
 系统集成的阶段顺序、跨仓依赖和验收门槛见 [execution_plan.md](execution_plan.md)。后续执行以该文档为总路径，本文件继续记录逐阶段进度与证据。
 
+## PR #3 / PR #4 审阅缺陷清零（2026-12-07，整合于 `feat/rmul2027-m3a-realmap`）
+
+分支：`feat/rmul2027-m3a-realmap`（PR #3/#4 已按减少零碎 PR 约定撤回，全部已核实缺陷直接在本分支清零；PR #2 `feat/rmul2027-m1-core` 保持独立等待 Review/合并至 `dev`）。
+
+- [x] Commit 1（`f4fc203`）：同步 PR #2 核心修复（`0x0101` 单通道超时降级、`HoldFire` fail-closed、连续撤退效用）并修复 `tactical_layer` 弹量节流死代码与隧道仅 X 轴外扩、`hysteresis` 急停/失鲜清 `eco_save_active`
+- [x] Commit 2（`a1a009a`）：`MapCellCost` 默认 fail-closed、`MaintainCentralControl` 独立计时 `last_defend_shift_ms`、`no_tunnel.yaml` 补全开局路线、`decision_node.cpp` 补全中文参数 Doxygen 与 `mock` 告警
+- [x] Commit 3（`e40f3a0`）：`BattleSim` 独立地面真值安全预言机、`TunnelBlocked` 隧道走廊命中与 `tunnel_corridor_ticks`、真实障碍 `CostQuery`、物理底盘陀螺角速度 `spin_omega_rad_s` 模型与 CLI 构建模式/边界标注
+- [x] Commit 4（`d3cf523`）：`trace_logger_test` 补齐磁盘 JSONL 解析离线重放测试；`analyze_trace.py` 拆分安全门/恢复层统计并对缺失/负值延迟显式告警（3/3 Python 单测通过）
+- [x] Commit 5（`ec57bb9`）：补齐 `InvalidWorld`/`StaleWorld`/`LifecycleUnknown` 清零 `eco_save_active` 与 ROS 战术阈值参数启动全量校验
+- [x] Commit 6：同步修正 `README.md`、`decision.md`、`plan.md` 口径（`40 J → 32 J`、撤除失效 `n=40` 与非 Release 耗时结论、明确 CI 与本机范围边界）
+- [ ] 本机 Ubuntu ROS 2 Jazzy 以 `-DCMAKE_BUILD_TYPE=Release` 全量复测（`ctest` 13/13、`pytest` 3/3、`diesel_battle_sim_cli --compare 4000`、`diesel_real_map_demo` + `analyze_trace.py` 与两项 ROS 冒烟）
+
 ## M3-A：真实 RMUL 2027 STEP 地图全链路闭环（2026-12-06 启动）
 
 分支：`feat/rmul2027-m3a-realmap`（基于 `feat/rmul2027-m2-tuning` `53edf28`，M2.5 已 6/6 CI 全绿）。
@@ -285,13 +297,13 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M3A_UBUNTU_VALIDATED_13_OF_13_PENDING_PR2_REVIEW_FIXES
+M3A_PR34_DEFECTS_FIXED_PENDING_UBUNTU_RELEASE_RETEST
 
 ## Before Snapshot
 
 历史基线 commit hash: 300b886（恢复前记录）
 M1 分支起点 commit hash: 750fde5
-当前分支: feat/rmul2027-m1-core（从 feat/offline-decision-reasons 创建）
+当前分支: feat/rmul2027-m3a-realmap（合并 PR #2 核心修复与 PR #3/#4 全部已核实缺陷修复）
 P5 基线提交: ae2e2aa；Ubuntu p5 五组 CTest 和 ROS 冒烟测试通过（用户截图）。
 P6 功能提交: 15324fc；全新 p7 目录编译并通过 CTest 6/6。先前 p6 构建的技能测试异常，
 可能与旧环境或产物混用有关；未经定位，不记录为已确认根因。

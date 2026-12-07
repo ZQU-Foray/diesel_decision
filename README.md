@@ -38,76 +38,79 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
      3. 动态障碍堵死红方隧道出口 → `FailureRecovery` 触发 `TunnelBypassed` → 后端关闭隧道区域 → 真实 A* 规划绕红方高地南侧外路抵达中央区；
      4. 真实中央区静态防守点被动态障碍占位 → `DefendPointScorer` 查询真实膨胀代价图避开障碍、选出可达安全点并由 `NavEngine` 无碰撞抵达。
 
-> **M3-A 验证状态（2026-12-07）**：分支 `feat/rmul2027-m3a-realmap`（`1e274b4`）已在**本机 Ubuntu ROS 2 Jazzy**
-> 全新目录 `~/foray_build/diesel_m3a`（命令传 `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`，
-> 注：GitHub CI 不含外部 `diesel_navigation` 仓，CI 仅覆盖不含导航适配器的子集）完成验收：
-> - `ctest` **13/13 PASS**（22.81 s，含 `#13 diesel_real_map_integration_test`）；
-> - `diesel_real_map_demo` 4 场景全程实体墙碰撞=0、动态障碍碰撞=0：
->   红方穿洞 `9.15 s / 7.06 m`（A3 命中 2 帧、最小净空 `0.258 m`）、蓝方镜像 `9.15 s / 7.05 m`（A3 命中 2 帧、最小净空 `0.259 m`）、
->   堵洞绕外路 `16.65 s / 9.95 m`（3.4 s 触发绕外路并关闭隧道、最低 `Y = 2.63 m`、最小净空 `0.238 m`）、
->   中央区动态避障换点 4 选 4 达（距动态障碍 `0.65–0.93 m`）；
-> - `scripts/analyze_trace.py /tmp/real_bypass.jsonl` 中文复盘时间轴正常、`smoke_ros_runtime.py`（OK）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
+> **M3-A 与 PR #3 / #4 审阅修复验证状态（2026-12-07）**：
+> - **M3-A 首轮实测基线（`1e274b4` / `3c728e9`）**：已在本机 Ubuntu ROS 2 Jazzy 全新目录 `~/foray_build/diesel_m3a`
+>   （命令传 `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）验收：
+>   `ctest` **13/13 PASS**（22.81 s，含 `#13 diesel_real_map_integration_test`）；`diesel_real_map_demo` 4 场景全程
+>   实体墙碰撞=0、动态障碍碰撞=0（红方穿洞 `9.15 s / 7.06 m` 最小净空 `0.258 m`、蓝方镜像 `9.15 s / 7.05 m` 最小净空
+>   `0.259 m`、堵洞绕外路 `16.65 s / 9.95 m` 最低 `Y = 2.63 m` 最小净空 `0.238 m`、中央区动态换点 4 选 4 达且距动态障碍
+>   `0.65–0.93 m`）；`smoke_ros_runtime.py`（OK）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
+> - **PR #2 / #3 / #4 审阅缺陷清零（当前分支 `feat/rmul2027-m3a-realmap`，待 Ubuntu `-DCMAKE_BUILD_TYPE=Release` 复测）**：
+>   已同步 PR #2 核心修复（`0x0101` 单通道超时降级防守、`HoldFire` 无目标 fail-closed、连续撤退效用）并逐项修复 PR #3/#4
+>   暴露的 12 处真实缺陷（`MapCellCost` 默认 fail-closed、`MaintainCentralControl` 独立计时防抖、`BattleSim` 独立安全预言机 +
+>   物理底盘陀螺角速度惯性模型 + 真实 `CostQuery` + 隧道堵路走廊命中、`tactical_layer` 弹量节流死代码与隧道仅 X 轴外扩、
+>   `hysteresis` 异常帧清 `eco_save_active`、JSONL 真实落盘解析离线重放测试、`analyze_trace.py` 缺失延迟报错与恢复统计分离、
+>   `no_tunnel.yaml` 补全开局参数及 ROS 参数全量校验/文档）。
+> - **GitHub CI 与本机验证范围边界**：
+>   - `ci.yml`（ROS 2 Humble）：`-DCMAKE_BUILD_TYPE=Release`，**未开** `DIESEL_BUILD_SKILLS`/`DIESEL_BUILD_ROS`，仅构建并运行纯 C++ 核心与轻仿真子集 + `pytest`；
+>   - `skills.yml`（ROS 2 Jazzy）：开启 `-DDIESEL_BUILD_SKILLS=ON`，覆盖核心 + 行为树技能单测（不含外部 `diesel_navigation` 适配器与真实 STEP 地图测试）；
+>   - `ros-runtime.yml`（ROS 2 Jazzy）：开启 `-DDIESEL_BUILD_ROS=ON`，覆盖 ROS 节点编译、单测与 `smoke_ros_runtime.py`；
+>   - `diesel_nav_backend_test`、`diesel_real_map_integration_test` 与 `smoke_diesel_ros_runtime.py` 依赖外部 `diesel_navigation` 仓，仅在本机传入 `-DDIESEL_NAV_SOURCE_DIR` 时构建验收。
 > - **待实车/Gazebo 关注项**：实测拐角最小实体墙净空 `0.238–0.259 m` 略小于 593 mm 车体半宽 `0.2965 m`（源于 `diesel_navigation` `shared.yaml` 当前 `inflation_span=1.2` 与 `guard_floor_ratio=0.6`），进入 Gazebo / 实车联调时须联动调大膨胀梯度或拐角降速。
 
-## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 冻结）
+## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 冻结，2026-12-07 审阅修订）
 
 基于 M2 轻仿真基准对「重装 42mm 高压压制」场景的定量诊断，在不破坏 M1/M2 接口的前提下补齐：
 
 1. **底盘缓冲能量滞回防抖（`eco_save_active`）与开局出隧道解锁小陀螺**：
    - `DecisionConfig` 新增 `buffer_energy_eco_exit_j`（默认 `32 J`，进入阈值 `25 J`，上限 `60 J`，赛规 §3.3.1.4）；
-   - `DecisionState` 新增 `eco_save_active`，在 `< 25 J` 时锁存节能模式、恢复至 `>= 32 J` 或刚遭 42mm 重击且仍高于硬底线时释放，防止长时间关陀螺暴露在重装火力下；
-   - 修复 `OpeningCapture` 驶出隧道后仍锁死 `AlignStraight` 的实战缺陷：仅在隧道走廊内、进出洞 0.35 m 对正缓冲带或缺少有效定位时禁陀螺，出洞进中央区等待占领时正常启用 `SpinVariable`。
-2. **1 号重装 42mm 主动集火压制**：
-   - 当剩余允许发弹量高于 `conserve_ammo_threshold`（默认 `200` 发），且锁定 1 号重装（`target_robot_id == 1`）或刚遭受 42mm 重击（`heavy_hit_recent`）时，火控建议切为 `BurstFull`（仍严格受 220 热量软红线与虚弱/急停安全门钳位）。
-3. **仿真基准定位与反自嗨约束**：
-   - `diesel_battle_sim` 严格定位为**状态机排错、协议看门狗与安全门回归测试台**，42mm 命中判定改为「提前瞄准点 + 0.35 s 飞行延迟 + 落地真实位移距离」，严禁按决策开关硬编码减伤；真实对抗强度与导航通过性以 `diesel_simulation`（Gazebo）与实车场地验收为准。
-   - `diesel_battle_sim_cli` 输出中文场景战报，支持 `--compare` 同种子消融对照与 `--dump-trace <场景> <路径.jsonl>` 一键导出黑匣子日志。
+   - `DecisionState` 新增 `eco_save_active`，在 `< 25 J` 时锁存节能模式、恢复至 `>= 32 J` 或刚遭 42mm 重击且仍高于硬底线时释放；急停、坏数据、超时或 `power_heat` 通道失鲜时清除该短时锁存（保留 `retreat_active` / `weakness_recovery_active`），避免恢复后残留误降功率；
+   - 修复 `OpeningCapture` 驶出隧道后仍锁死 `AlignStraight` 的实战缺陷：仅在隧道走廊内、**沿隧道行进 X 方向前后外扩 0.35 m**（保持 `y ∈ [7.05, 7.87]`，不向高地南侧外扩）或缺少有效定位时禁陀螺，出洞进中央区等待占领时正常启用 `SpinVariable`。
+2. **1 号重装 42mm 主动集火压制与弹量硬节流**：
+   - 当剩余允许发弹量 `<= conserve_ammo_threshold`（默认 `200` / 750 发）且非终局时，**所有非停火场景统一收敛为 `Conserve`**；
+   - 弹量高于 `200` 发且锁定 1 号重装（`target_robot_id == 1`）或刚遭受 42mm 重击（`heavy_hit_recent`）时切为 `BurstFull`（仍严格受无已确认目标 `HoldFire`、220 热量软红线与虚弱/急停安全门 fail-closed 钳位）。
+3. **仿真基准定位与去偏物理建模**：
+   - `diesel_battle_sim` 严格定位为**状态机排错、协议看门狗与安全门回归测试台**，42mm 命中判定采用「提前瞄准点 + 0.35 s 飞行延迟 + 落地真实位移距离」，小陀螺减伤改为**独立物理底盘角速度 `spin_omega_rad_s`（有限加减速惯性）驱动**，严禁读取决策开关或 `chassis_mode` 枚举硬编码减伤；安全不变量改为独立地面真值预言机校验，不复用被测 `compute_action_mask()`。真实对抗强度与导航通过性以 M3-A 真实 STEP 地图、`diesel_simulation`（Gazebo）与实车场地验收为准。
+   - `diesel_battle_sim_cli` 输出中文场景战报（标注构建模式、`n` 与 `seed`），支持 `--compare <n>` 同种子消融对照与 `--dump-trace <场景> <路径.jsonl>` 一键导出黑匣子日志。
 4. **轻量 Python 黑匣子中文复盘脚本（`scripts/analyze_trace.py`）**：
-   - 仅使用 Python 标准库（零 ROS 与第三方依赖），解析 JSONL 黑匣子文件并输出全中文复盘报告（时长/周期、技能与 4 通道意图分布、关键战术事件时间轴、传感器分通道最大延迟与超限告警），并附纯 Python `pytest` 单测。
+   - 仅使用 Python 标准库（零 ROS 与第三方依赖），解析 JSONL 黑匣子文件并输出全中文复盘报告（时长/周期、技能与 4 通道意图分布、关键战术事件时间轴、传感器分通道最大延迟及**缺失/负值字段显式报错**、分离展示「安全门拦截/降级统计」与「失败恢复退避统计」），并附纯 Python `pytest` 单测。
 
-> **M2.5 验证状态（2026-12-06）**：分支 `feat/rmul2027-m2-tuning`（`20f201f`）已在 Ubuntu ROS 2 Jazzy
-> `~/foray_build/diesel_m2` 完成验收：`colcon build` 成功、`ctest` **12/12 PASS**（1.96 s）、
-> `scripts/analyze_trace.py` 中文复盘报告实跑正常。去偏后（移除硬编码 0.70 减伤、改用 0.35 s 弹道飞行位移判中）
-> 同种子 40 局「重装 42mm 高压压制」对照实测：
-> - 修复「出隧道后锁死禁陀螺」后，平均阵亡从 `2.73` 降至 **`1.23`**，单局黑匣子中 `AlignStraight` 由 65.8 s 降回实际穿洞 1.3 s；
-> - 收窄后的 `25 J → 32 J` 缓冲能量滞回优于关闭滞回（控制度差 `+143.75` vs `+121.10`，阵亡 `1.23` vs `1.43`）；
-> - 在无障碍空旷圆圈内，动态评分与 4 点静态轮换胜率持平（均为 85%），动态评分的实际优势仍聚焦于真实地图含障碍/动态敌车时的 `CostQuery` 过滤（需在 `diesel_simulation` 与实车场地验收）。
+> **M2.5 验证口径说明（2026-12-07 修订）**：早期 M2.5 仅以 `n=40` 小样本且在旧版无惯性 + `SpinVariable *= 0.50`
+> 仿真下得出的胜率/阵亡结论在 `n=4000` 大样本下发生反转，现已撤除该组失效统计；改为在上述物理惯性与独立预言机修复完成后，
+> 于 Ubuntu `-DCMAKE_BUILD_TYPE=Release` 重新跑 `diesel_battle_sim_cli --compare 4000`（注明 `Release`、命令、样本量与固定种子）
+> 并以大样本诚实记录结果。
 
-## M2：中央区动态防守评分、2027 轻量对局仿真、黑匣子与战术包（2026-12-06 冻结）
+## M2：中央区动态防守评分、2027 轻量对局仿真、黑匣子与战术包（2026-12-06 冻结，2026-12-07 审阅修订）
 
-在 M1（PR #2 6/6 CI 通过、`~/foray_build/diesel_m1` 9/9 CTest 与两项 ROS 冒烟通过）基础上，
-M2 在本仓内不阻塞上游跨仓进度，聚焦实战策略质量与可复现验证闭环：
+在 M1 基线基础上，M2 在本仓内不阻塞上游跨仓进度，聚焦实战策略质量与可复现验证闭环：
 
 1. **中央区动态候选点评分器（`DefendPointScorer`）**：
-   - 纯 C++17 核心模块，通过零外部依赖的抽象代价查询接口 `CostQuery` 与地图解耦；
-     启用 `diesel` 导航后端时由 `DieselNavigationBackend` 直接桥接 `diesel::nav::Costmap`，
-     离线/仿真环境可注入虚拟障碍物或无缝退化为几何评分。
-   - 在中央控制区可驻守半径内综合静态配置点与极坐标环形采样候选点，按以下维度实时打分：
-     - **硬过滤**：必须位于中央区可驻守半径内、无障碍占用且满足车体安全余量；
-     - **42mm 弹道规避分**：受击或换点周期到达时，优先选择与当前点拉开位移、且相对受击方向/敌方连线呈**切向横移**的点位，打乱敌方重装 42mm 预测提前量；
-     - **居中安全余量分**：偏好距中央区中心留出边界余量，避免贴边被挤出激活区；
-     - **交战距离适中分**：发现敌目标时避免过近冲撞（赛规 §6.2.2）或过远丢输出视野；
-     - **稳定滞回惩罚**：非受击且未达换点周期时抑制高频抖动。
-   - 接入 `SkillExecutor::SelectCentralDefendGoal`（默认开关 `dynamic_defend_scoring_enabled` 可控，保持 M1 全量测试兼容）。
+   - 纯 C++17 核心模块，通过零外部依赖的抽象代价查询接口 `CostQuery` 与地图解耦；`MapCellCost` **默认 fail-closed**
+     （`valid=false, normalized_cost=1.0, lethal=true`），当 `diesel` 导航后端未加载地图或 `mock` 后端启用动态评分时
+     不会将未知/失效格误当作自由格，启动即告警并自动回落至静态 `central_defend_points`；
+   - 启用 `diesel` 导航后端时由 `DieselNavigationBackend` 直接桥接与 `NavEngine` 同源的膨胀代价图 `query_map_`；
+   - 在中央控制区可驻守半径内综合静态配置点与极坐标环形采样候选点，按障碍硬过滤、42mm 切向规避、居中余量、交战距离与稳定滞回实时打分；
+   - 接入 `SkillExecutor::SelectCentralDefendGoal`（由 `ExecutionContext::last_defend_shift_ms` 独立计时，到达与换点时刷新并在切技能时清零 `defend_force_shift`，防止高频抖动）。
 2. **2027 RMUL 3V3 轻量 2D 对局仿真与标准化场景回放（`diesel_battle_sim`）**：
-   - 无物理引擎、纯 C++17 区域/2D 运动学随机博弈，单局 300 s 耗时 `<< 1 s`，固定种子 100% 可复现。
-   - 输出与实车/M1 **完全一致的 `WorldSnapshot` schema**，直接驱动真实 `StateEstimator` → `run_decision` → `FailureRecovery`（并支持联动 `SkillExecutor` 验证）。
-   - 建模 2027 RMUL 3V3 核心机制：300 s 赛时、双方 600 初始控制度、1 Hz `0x0101` 中央区激活与 0–5 进度及控区扣减、400 HP、750 允许发弹量、60 J 缓冲能量、260/360 热量与隧道 1.5× 冷却增益、复活 80 HP 虚弱 30 s 无敌回补给区满血、1 号重装 42mm 200 伤威胁、隧道堵路事件与故障注入（1 Hz/10 Hz 裁判断流、定位丢失、急停）。
-   - 提供标准化对抗/故障场景库、红蓝中心对称镜像等价性验证、100 局固定种子蒙特卡洛基线报告（控区时长、控制度差、胜率、生存率、安全门硬违规数=0、单周期平均/P99 耗时）与命令行入口 `diesel_battle_sim_cli`。
+   - 无物理引擎、纯 C++17 区域/2D 运动学随机博弈，固定种子 100% 可复现；
+   - 输出与实车/M1 同源的 `WorldSnapshot`，直接驱动真实 **`StateEstimator` → `run_decision` → `DefendPointScorer`**
+     （传入含敌车占位与边界障碍的 `CostQuery`），用于核心决策状态机、看门狗与独立安全门不变量回归；**不包含** `FailureRecovery`、
+     `SkillExecutor` 行为树与真实 `NavEngine` 栅格路径规划（完整闭环由 M3-A 的 `diesel_real_map_integration_test` 覆盖）。
+   - 建模 2027 RMUL 3V3 核心机制（300 s 赛时、600 初始控制度、1 Hz `0x0101`、400 HP、750 发弹、60 J 缓冲、260/360 热量与隧道 1.5× 冷却、复活 80 HP 虚弱 30 s 无敌、1 号重装 42mm、隧道堵路压入 `ally_tunnel_corridor` 验证与故障注入），提供红蓝对称性验证与命令行入口 `diesel_battle_sim_cli`。
 3. **结构化决策黑匣子日志与离线回放（`DecisionTraceLogger`）**：
-   - 单线程 JSONL 格式记录每周期源/单调时间戳、分通道年龄、候选技能、mask、4 通道正交意图、安全门原因、恢复层计数、执行器阶段及动态防守点选择，支持离线回放重演并断言策略确定性。
-   - `diesel_decision_node` 新增参数 `trace_log_path`（默认空字符串关闭，不产生磁盘 I/O）。
-4. **多套赛场战术包 YAML（`config/profiles/`）**：
-   - 提供 `balanced.yaml`（默认稳健控圈）、`aggressive.yaml`（积极短距前压）与 `no_tunnel.yaml`（若实测隧道 243 mm/250 mm 擦顶一键禁用隧道绕外路）；`launch/decision.launch.py` 新增 `profile` 参数。
+   - 单线程 JSONL 格式记录每周期源/单调时间戳、分通道年龄、候选技能、mask、4 通道正交意图、安全门原因、恢复层计数与执行器阶段；单测真实落盘读取 JSONL 解析还原 `WorldSnapshot` 并重放 `run_decision()` 验证逐帧一致。
+4. **多套赛场战术包 YAML（`config/profiles/`）与 ROS 2 新增参数接口**：
+   - 提供 `balanced.yaml`（默认稳健控圈）、`aggressive.yaml`（积极短距前压）与 `no_tunnel.yaml`（开启 `opening_enabled: true`、配齐 STEP 校准 `opening_route` 并置 `tunnel_bypass_default: true`，实测隧道擦顶时一键绕外路）；`launch/decision.launch.py` 支持 `profile` 参数。
+   - **`diesel_decision_node` 新增 ROS 2 参数（均在节点启动时校验并在 `decision_node.cpp` / `config/decision.yaml` 附中文注释）**：
+     - `buffer_energy_eco_exit_j`（`int`，默认 `32`，须 `>= buffer_energy_eco_j`）：底盘缓冲能量节能滞回退出阈值（单位 J）；
+     - `tunnel_bypass_default`（`bool`，默认 `false`）：置 `true` 时开局直接绕外路并同步关闭 `DieselNavigationBackend` 隧道强制通行区；
+     - `dynamic_defend_scoring_enabled`（`bool`，默认 `true`）：是否启用中央区动态防守评分器；配 `backend:=mock` 启动时打印告警并安全回落至静态候选点；
+     - `trace_log_path`（`string`，默认 `""`）：结构化 JSONL 黑匣子输出路径，留空关闭；非空时启动即校验文件可写性，失败则抛出 `std::invalid_argument`。
 
-> **M2 验证状态（2026-12-06）**：分支 `feat/rmul2027-m2`（`c45be0c`）已在 Ubuntu ROS 2 Jazzy 全新目录
-> `~/foray_build/diesel_m2` 完成全量验收：`colcon build`（`-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=...`）成功、
-> `ctest` **12/12 PASS**（1.84 s）、`smoke_ros_runtime.py`（OK）与 `smoke_diesel_ros_runtime.py`（PASS）通过；
-> `diesel_battle_sim_cli 20`（6 场景 × 20 局 = 120 局完整 300 s 对局）**全部 0 安全违规**、单周期平均耗时 `2.01–2.22 μs`、
-> 单局墙钟 `~35 ms`（`StandardMatch` 100% 胜 / 控区 259.6 s，`Heavy42mmPressure` 70% 胜 / 控区 120.6 s，
-> `TunnelBlocked` 100% 胜 / 控区 240.8 s，`EndgameSprint` 100% 胜 / 残局 25.0 s 满守，
-> `FaultInjection` 100% 胜 / 0 违规，`RespawnWeaknessCycle` 100% 胜 / 控区 257.8 s）。
-> 本机 `clang-format --dry-run --Werror`（41 个 C/C++ 文件）与 `ruff` 检查全部通过。
+> **M2 验证口径说明（2026-12-07 修订）**：此前在 M2 中记录的 `2.01–2.22 μs / ~35 ms` 来自未传 `-DCMAKE_BUILD_TYPE=Release`
+> 的 VMware Ubuntu 调试构建（非 Release 构建），且旧版安全不变量复用了被测 `compute_action_mask()`。现已改为独立地面真值预言机
+> 并在 `diesel_battle_sim_cli` 输出中显式打印构建模式、`n` 与 `seed`，后续耗时与对抗统计统一以 Ubuntu `-DCMAKE_BUILD_TYPE=Release`
+> 实测结果为准。
 
 ## M1：2027 RMUL 3V3 哨兵决策重构基线（2026-12-06 冻结）
 
@@ -123,7 +126,9 @@ M2 在本仓内不阻塞上游跨仓进度，聚焦实战策略质量与可复�
      `0x0204`（3 Hz，增益）、`0x0206`（事件，受击 `armor_id` 与扣血类型）、`0x0208`（10 Hz，750 允许发弹量）、
      `0x0209`（3 Hz，补给区 bit 0、中央区 bit 13、隧道增益卡）。
    - 分级新鲜度超时：1 Hz 通道默认 `2200 ms`，3 Hz 通道默认 `1000 ms`，10 Hz 通道默认 `400 ms`，
-     定位与视觉目标通道默认 `250 ms`（禁止把 1 Hz 裁判包绑死在 250 ms 全局看门狗上）。
+     定位与视觉目标通道默认 `250 ms`（禁止把 1 Hz 裁判包绑死在 250 ms 全局看门狗上）；开局完成后若仅 `0x0101`
+     1 Hz 中央区观测超时而 10 Hz 主状态正常，按 `{DefendCentral, CentralZoneUnobserved, SpinVariable}` 降级防守
+     （封锁 `RecaptureCentral`/`ShortPursue` 而不整车停机，损坏字段如 `progress > 5` 或未来时间戳仍 fail-closed `Hold`）。
 2. **红蓝方自动对称镜像**：
    - 依据 `robot_id`（`7`=红方、`107`=蓝方），围绕 2027 3V3 场地（12 m × 8 m）中心 `(6.0, 4.0)` 自动执行
      180° 中心对称坐标变换；配置 YAML 与核心策略统一以红方标准坐标系表达。
@@ -142,7 +147,7 @@ M2 在本仓内不阻塞上游跨仓进度，聚焦实战策略质量与可复�
      - `RecoverWeakness`：`Weak` 时安全门唯一放行，顶 30 s 无敌全速回己方补给区刷卡解虚弱，并**回满血（100%）再出山**；
      - `OpeningCapture`：开局经隧道占领中央区，**支持按自身位姿断点续行**，隧道连续受阻自动降级绕外路；
      - `RetreatAndHeal`：默认 `≤30%` 进入撤退、**回满（`100%`）出山**（防范 42mm 200 伤单发秒杀）；
-       由剩余时间、控制度差、受击 DPS 动态调制效用（最后 15 s 领先/焦灼时压低撤退意愿死守中央区）；
+       由剩余时间（30 s 连续残局窗口 × 控度差 `0..120` 连续调制）与连续受击威胁（`dps_norm` + 重击权重）平滑调制效用，避免阶跃震荡；
      - `DefendCentral`：己方控区期间驻守，偏离中央区半径自动拉回，并按 YAML 候选点周期轮换（受击立即换点）躲避 42mm；
      - `RecaptureCentral`：中央区失控直扑抢点，由 `0x0209 bit 13` 与 `0x0101` 联合确认控区；
      - `ShortPursue`：有条件短距前压（默认离中央区中心 ≤ `2.5 m`、硬围栏禁入对方补给禁区、己方控区安全、
@@ -152,7 +157,7 @@ M2 在本仓内不阻塞上游跨仓进度，聚焦实战策略质量与可复�
    - `chassis_mode`：`Stop / AlignStraight（穿 820 mm 窄隧道强制禁陀螺） / FastMove / SpinVariable / EcoSave（缓冲能量 < 25 J 防断电 5 s）`，
      向电控/RoboLink 提出在 `CONTROL_SNAPSHOT` 保留位原地扩展底盘模式字段，由 MCU 闭环生成随机变速陀螺
    - `aim_policy`：`Scan360 / PreferZoneIntruder / PreferHeavy42mm / PreferLowHp / TurnToHurtArmor`
-   - `fire_policy`：`HoldFire（热量 > 220 软红线/虚弱/禁射） / Conserve（控 750 发） / BurstFull（1.5× 冷却增益或抢点）`，
+   - `fire_policy`：`HoldFire（停机/虚弱/无已确认敌目标/热量 > 220 软红线 fail-closed 停火） / Conserve（弹量 ≤ 200 严格节流点射） / BurstFull（1.5× 冷却增益、抢点或弹量充裕压制 1 号重装）`，
      仅作为火控节流建议，不单独构成发射授权
 6. **自愈恢复（`FailureRecovery v2`）与单一 `ReactiveFallback` 主行为树**：
    - 失败恢复改为**滑动时间窗计数 + 指数退避冷却 + 穿洞受阻切绕外路 + 成功/复活/新局重置**，杜绝整局永久 `Hold` 变砖。
