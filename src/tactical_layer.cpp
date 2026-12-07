@@ -237,11 +237,22 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
             break;
         case Skill::DefendCentral:
             if (config.opening_enabled && state.opening_complete) {
-                score = 120.0 +
-                        (world.central_zone.enemy_activating ? 35.0 : 0.0) +
-                        (endgame ? 100.0 : 0.0);
-                reason = endgame ? DecisionReason::EndgameHoldCentral
-                                 : DecisionReason::CentralZoneDefending;
+                const bool zone_usable = central_zone_usable(
+                    world.central_zone, now_ms, config.max_event_age_ms);
+                if (zone_usable) {
+                    score = 120.0 +
+                            (world.central_zone.enemy_activating ? 35.0 : 0.0) +
+                            (endgame ? 100.0 : 0.0);
+                    reason = endgame ? DecisionReason::EndgameHoldCentral
+                                     : DecisionReason::CentralZoneDefending;
+                } else {
+                    // 0x0101 单通道断流但 10 Hz
+                    // 主状态与导航正常：无论归属如何，
+                    // 保守驻守中央区开小陀螺（禁用 ShortPursue）均优于原地 Hold
+                    // 停机。
+                    score = 100.0 + (endgame ? 100.0 : 0.0);
+                    reason = DecisionReason::CentralZoneUnobserved;
+                }
             }
             break;
         case Skill::Pursue:

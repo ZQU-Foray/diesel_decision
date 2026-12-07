@@ -63,10 +63,16 @@ ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
     if (config.opening_enabled) {
         const bool zone_usable = central_zone_usable(world.central_zone, now_ms,
                                                      config.max_event_age_ms);
+        const bool zone_corrupted =
+            central_zone_corrupted(world.central_zone, now_ms);
+        // 0x0101 仅单通道丢包/过期且未损坏时允许降级原地保圈，杜绝长断流变砖；
+        // 但严禁盲目短距前压（Pursue）或伪造回占（RecaptureCentral）。
+        const bool degraded_defend = !zone_usable && !zone_corrupted;
         mask.set(Skill::OpeningCapture, world.navigation_available);
         mask.set(Skill::DefendCentral,
-                 world.navigation_available && zone_usable &&
-                     world.central_zone.controlled_by_ally);
+                 world.navigation_available &&
+                     ((zone_usable && world.central_zone.controlled_by_ally) ||
+                      degraded_defend));
         mask.set(Skill::RecaptureCentral,
                  world.navigation_available && zone_usable &&
                      !world.central_zone.controlled_by_ally);
@@ -126,11 +132,15 @@ ActionMask compute_action_mask(const WorldSnapshot &world,
         // 0x0101 为 1 Hz 裁判包，须使用 max_event_age_ms（默认 2200 ms）。
         const bool zone_usable = central_zone_usable(world.central_zone, now_ms,
                                                      config.max_event_age_ms);
+        const bool zone_corrupted =
+            central_zone_corrupted(world.central_zone, now_ms);
+        const bool degraded_defend = !zone_usable && !zone_corrupted;
         mask.set(Skill::OpeningCapture,
                  !state.opening_complete && world.navigation_available);
         mask.set(Skill::DefendCentral,
                  state.opening_complete && world.navigation_available &&
-                     zone_usable && world.central_zone.controlled_by_ally);
+                     ((zone_usable && world.central_zone.controlled_by_ally) ||
+                      degraded_defend));
         mask.set(Skill::RecaptureCentral,
                  state.opening_complete && world.navigation_available &&
                      zone_usable && !world.central_zone.controlled_by_ally);

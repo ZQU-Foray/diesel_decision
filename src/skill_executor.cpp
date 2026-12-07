@@ -434,11 +434,18 @@ class WaitForCentralControl : public BT::StatefulActionNode {
     BT::NodeStatus onRunning() override
     {
         const auto &zone = context_.world.central_zone;
-        if (!central_zone_usable(zone, context_.now_ms,
-                                 context_.policy.max_event_age_ms)) {
+        if (central_zone_corrupted(zone, context_.now_ms)) {
             return BT::NodeStatus::FAILURE;
         }
-        if (zone.controlled_by_ally) {
+        const bool zone_usable = central_zone_usable(
+            zone, context_.now_ms, context_.policy.max_event_age_ms);
+        if (!remain_ && !zone_usable) {
+            return BT::NodeStatus::FAILURE;
+        }
+        // 驻守模式在 0x0101 单通道断流时保持降级保圈与拉回/躲弹，直到观测恢复。
+        const bool hold_defend =
+            remain_ && (!zone_usable || zone.controlled_by_ally);
+        if (hold_defend || (!remain_ && zone.controlled_by_ally)) {
             if (!remain_) {
                 return BT::NodeStatus::SUCCESS;
             }

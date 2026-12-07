@@ -91,13 +91,28 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
             return safe_hold(DecisionReason::MaskedAction);
         }
         break;
-    case Skill::DefendCentral:
+    case Skill::DefendCentral: {
+        const bool zone_usable = central_zone_usable(world.central_zone, now_ms,
+                                                     config.max_event_age_ms);
+        const bool zone_corrupted =
+            central_zone_corrupted(world.central_zone, now_ms);
+        // 0x0101 损坏或导航不可用一律拦截；单通道丢包仅放行显式降级保圈
+        // （CentralZoneUnobserved），仍拦截伪造正常防守意图。
+        const bool valid_normal =
+            zone_usable && world.central_zone.controlled_by_ally;
+        const bool valid_degraded =
+            !zone_usable && !zone_corrupted &&
+            candidate.reason == DecisionReason::CentralZoneUnobserved;
+        if (!world.navigation_available || (!valid_normal && !valid_degraded)) {
+            return safe_hold(DecisionReason::MaskedAction);
+        }
+        break;
+    }
     case Skill::RecaptureCentral:
         if (!world.navigation_available ||
             !central_zone_usable(world.central_zone, now_ms,
                                  config.max_event_age_ms) ||
-            world.central_zone.controlled_by_ally !=
-                (candidate.skill == Skill::DefendCentral)) {
+            world.central_zone.controlled_by_ally) {
             return safe_hold(DecisionReason::MaskedAction);
         }
         break;

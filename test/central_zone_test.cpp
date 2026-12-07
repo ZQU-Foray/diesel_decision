@@ -54,38 +54,79 @@ void policy_and_safety()
     w = world(10, false);
     check(run_decision(w, 10, state, config).skill == Skill::RecaptureCentral,
           "lost control must cause recapture without tunnel route");
+    // 1 Hz 0x0101 单通道缺失或超时：不再原地 Hold 变砖，而是降级为保圈防守
+    // （SpinVariable + 禁用 ShortPursue + 保留 CentralZoneUnobserved
+    // 诊断原因）。
     w = world(20, false);
     w.central_zone.valid = false;
-    check(run_decision(w, 20, state, config).reason ==
-              DecisionReason::CentralZoneUnobserved,
-          "missing zone observation must hold");
-    // 1 Hz 0x0101 超时默认 2200 ms，3000 ms 时时间戳为 0 的观测必须判过期。
-    w = world(3000, true);
-    w.central_zone.timestamp_ms = 0;
-    check(run_decision(w, 3000, state, config).skill == Skill::Hold,
-          "stale zone observation must hold");
-    w = world(3010, true);
+    w.target_goal = NavigationGoal{"map", 6.5, 4.0, 0.0};
+    w.target_timestamp_ms = 20;
+    const auto missing = run_decision(w, 20, state, config);
+    check(missing.skill == Skill::DefendCentral &&
+              missing.reason == DecisionReason::CentralZoneUnobserved &&
+              missing.chassis_mode == ChassisMode::SpinVariable,
+          "missing 0x0101 must degrade to central defense instead of Hold");
+
+    // 复现 28 s（561 帧 @ 20 Hz）0x0101 断流：全程 0 帧 Hold，恢复后立刻自愈。
+    int hold_frames = 0;
+    for (std::uint64_t t = 1000; t <= 29000; t += 50) {
+        auto drop = world(t, true);
+        drop.central_zone.timestamp_ms = 1000;
+        drop.target_goal = NavigationGoal{"map", 6.5, 4.0, 0.0};
+        drop.target_timestamp_ms = t;
+        const auto d = run_decision(drop, t, state, config);
+        if (d.skill == Skill::Hold) {
+            ++hold_frames;
+        }
+        check(d.skill == Skill::DefendCentral &&
+                  d.chassis_mode == ChassisMode::SpinVariable,
+              "28s 0x0101 dropout must keep spinning central defense");
+        if (t - 1000 > config.max_event_age_ms) {
+            check(d.reason == DecisionReason::CentralZoneUnobserved,
+                  "stale 0x0101 must report CentralZoneUnobserved reason");
+        }
+    }
+    check(hold_frames == 0, "28s 0x0101 dropout must produce zero Hold frames");
+    // 0x0101 恢复后立即按新控制归属无缝切回正常回占/防守。
+    w = world(29050, false);
+    check(run_decision(w, 29050, state, config).skill ==
+              Skill::RecaptureCentral,
+          "resumed 0x0101 with lost control must immediately recapture");
+
+    // 数据损坏（进度越界 > 5 或未来时间戳）仍必须 fail-closed 停机。
+    w = world(29100, true);
     w.central_zone.ally_progress = 6;
-    check(run_decision(w, 3010, state, config).skill == Skill::Hold,
+    check(run_decision(w, 29100, state, config).skill == Skill::Hold,
           "out-of-range capture progress must hold");
-    w = world(3020, true);
+    w = world(29150, true);
+    w.central_zone.timestamp_ms = 29999;
+    check(run_decision(w, 29150, state, config).skill == Skill::Hold,
+          "future zone timestamp must hold");
+    w = world(29200, true);
     w.hp_ratio = 0.2;
-    check(run_decision(w, 3020, state, config).skill == Skill::Retreat,
+    check(run_decision(w, 29200, state, config).skill == Skill::Retreat,
           "low HP must interrupt central defense");
-    w = world(3030, true);
+    w = world(29250, true);
     w.emergency_stop = true;
-    check(run_decision(w, 3030, state, config).reason ==
+    check(run_decision(w, 29250, state, config).reason ==
               DecisionReason::EmergencyStop,
           "emergency stop must override central defense");
-    w = world(3040, true);
+    w = world(29300, true);
     ActionMask forged;
     forged.set(Skill::DefendCentral, true);
     w.central_zone.valid = false;
     check(enforce_safety(w, forged,
-                         {Skill::DefendCentral, DecisionReason::Selected}, 3040,
-                         config)
+                         {Skill::DefendCentral, DecisionReason::Selected},
+                         29300, config)
                   .skill == Skill::Hold,
-          "safety gate must reject a forged defense mask");
+          "safety gate must reject a forged normal defense mask");
+    w.central_zone.ally_progress = 6;
+    check(enforce_safety(
+              w, forged,
+              {Skill::DefendCentral, DecisionReason::CentralZoneUnobserved},
+              29300, config)
+                  .skill == Skill::Hold,
+          "safety gate must reject degraded defense on corrupted zone data");
 }
 
 void trees(const std::string &xml)
@@ -109,15 +150,23 @@ void trees(const std::string &xml)
     check(executor.tick(defend, world(10, true), 10).phase ==
               ExecutionPhase::Running,
           "defense must remain active after navigation succeeds");
-    check(executor.tick(recapture, world(20, false), 20).phase ==
+    // 0x0101 单通道超时期间，SkillExecutor 的降级驻守必须保持 Running 不崩溃。
+    auto stale_w = world(4000, true);
+    stale_w.central_zone.timestamp_ms = 10;
+    const Decision degraded_defend{Skill::DefendCentral,
+                                   DecisionReason::CentralZoneUnobserved};
+    check(executor.tick(degraded_defend, stale_w, 4000).phase ==
+              ExecutionPhase::Running,
+          "degraded central defense must keep running during 0x0101 dropout");
+    check(executor.tick(recapture, world(4020, false), 4020).phase ==
               ExecutionPhase::Running,
           "lost control must dispatch recapture");
     check(nav.goals().size() == 2 && nav.goals()[1].x == 3.,
           "recapture must go directly to center");
-    check(executor.tick(recapture, world(30, false), 30).phase ==
+    check(executor.tick(recapture, world(4030, false), 4030).phase ==
               ExecutionPhase::Running,
           "arriving at central goal is not recapture success");
-    check(executor.tick(recapture, world(80, false), 80).phase ==
+    check(executor.tick(recapture, world(4080, false), 4080).phase ==
               ExecutionPhase::Failed,
           "recapture must fail when control feedback times out");
 }
