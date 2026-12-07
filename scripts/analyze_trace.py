@@ -82,6 +82,9 @@ SAFETY_REASONS = {
     "InvalidConfig",
     "LifecycleUnknown",
     "CentralZoneUnobserved",
+}
+
+RECOVERY_REASONS = {
     "RecoveryCooldown",
     "RecoveryExhausted",
 }
@@ -112,7 +115,9 @@ def analyze_records(records: list[dict], max_events: int = 30) -> dict:
             "aim_counts": {},
             "fire_counts": {},
             "safety_counts": {},
-            "max_ages_ms": {"world": -1, "zone": -1, "pose": -1},
+            "recovery_counts": {},
+            "max_ages_ms": {"world": None, "zone": None, "pose": None},
+            "missing_age_counts": {"world": 0, "zone": 0, "pose": 0},
             "final_control": {"ally": 0, "enemy": 0},
             "events": [],
             "total_events": 0,
@@ -130,10 +135,10 @@ def analyze_records(records: list[dict], max_events: int = 30) -> dict:
     aim_counts: Counter[str] = Counter()
     fire_counts: Counter[str] = Counter()
     safety_counts: Counter[str] = Counter()
+    recovery_counts: Counter[str] = Counter()
 
-    max_world_age = -1
-    max_zone_age = -1
-    max_pose_age = -1
+    max_ages: dict[str, int | None] = {"world": None, "zone": None, "pose": None}
+    missing_ages: dict[str, int] = {"world": 0, "zone": 0, "pose": 0}
 
     events: list[str] = []
     prev_skill: str | None = None
@@ -163,13 +168,22 @@ def analyze_records(records: list[dict], max_events: int = 30) -> dict:
         fire_counts[fire] += 1
         if reason in SAFETY_REASONS:
             safety_counts[reason] += 1
+        elif reason in RECOVERY_REASONS:
+            recovery_counts[reason] += 1
 
-        w_age = int(rec.get("world_age_ms", -1))
-        z_age = int(rec.get("zone_age_ms", -1))
-        p_age = int(rec.get("pose_age_ms", -1))
-        max_world_age = max(max_world_age, w_age)
-        max_zone_age = max(max_zone_age, z_age)
-        max_pose_age = max(max_pose_age, p_age)
+        for channel, field in (
+            ("world", "world_age_ms"),
+            ("zone", "zone_age_ms"),
+            ("pose", "pose_age_ms"),
+        ):
+            raw_age = rec.get(field)
+            if isinstance(raw_age, bool) or not isinstance(raw_age, int) or raw_age < 0:
+                missing_ages[channel] += 1
+            else:
+                prev_max = max_ages[channel]
+                max_ages[channel] = (
+                    raw_age if prev_max is None else max(prev_max, raw_age)
+                )
 
         hp_val = world.get("hp_ratio")
         hp_text = f"{hp_val * 100:.0f}%" if isinstance(hp_val, (int, float)) else "未知"
@@ -242,11 +256,9 @@ def analyze_records(records: list[dict], max_events: int = 30) -> dict:
         "aim_counts": dict(aim_counts),
         "fire_counts": dict(fire_counts),
         "safety_counts": dict(safety_counts),
-        "max_ages_ms": {
-            "world": max_world_age,
-            "zone": max_zone_age,
-            "pose": max_pose_age,
-        },
+        "recovery_counts": dict(recovery_counts),
+        "max_ages_ms": max_ages,
+        "missing_age_counts": missing_ages,
         "final_control": {
             "ally": int(last_world.get("ally_ctrl", 0)),
             "enemy": int(last_world.get("enemy_ctrl", 0)),
@@ -288,27 +300,45 @@ def format_chinese_report(summary: dict, source_name: str = "") -> str:
     append_dist("火控建议分布", summary["fire_counts"], FIRE_CN)
 
     ages = summary["max_ages_ms"]
+    missing = summary.get("missing_age_counts", {"world": 0, "zone": 0, "pose": 0})
     lines.append("\n【传感器新鲜度与安全门检查】")
-    lines.append(
-        f"  - 10 Hz 主状态最大延迟：{ages['world']} ms（默认看门狗 400 ms）"
-        + (" [超限]" if ages["world"] > 400 else " [正常]")
-    )
-    lines.append(
-        f"  - 1 Hz 中央区最大延迟：{ages['zone']} ms（默认看门狗 2200 ms）"
-        + (" [超限]" if ages["zone"] > 2200 else " [正常]")
-    )
-    lines.append(
-        f"  - 定位位姿最大延迟：{ages['pose']} ms（默认看门狗 250 ms）"
-        + (" [超限]" if ages["pose"] > 250 else " [正常]")
-    )
+
+    def fmt_age_line(label: str, channel: str, limit_ms: int) -> str:
+        val = ages.get(channel)
+        miss = int(missing.get(channel, 0))
+        if val is None:
+            return (
+                f"  - {label}最大延迟：缺失（默认看门狗 {limit_ms} ms）"
+                f" [缺失/异常，缺失 {miss} 帧]"
+            )
+        if miss > 0:
+            status = (
+                f" [超限且缺失 {miss} 帧]"
+                if val > limit_ms
+                else f" [缺失/异常，缺失 {miss} 帧]"
+            )
+        else:
+            status = " [超限]" if val > limit_ms else " [正常]"
+        return f"  - {label}最大延迟：{val} ms（默认看门狗 {limit_ms} ms）{status}"
+
+    lines.append(fmt_age_line("10 Hz 主状态", "world", 400))
+    lines.append(fmt_age_line("1 Hz 中央区", "zone", 2200))
+    lines.append(fmt_age_line("定位位姿", "pose", 250))
+
     if summary["safety_counts"]:
-        lines.append("  - 安全门/降级触发统计：")
+        lines.append("  - 安全门拦截/降级统计：")
         for key, cnt in sorted(
             summary["safety_counts"].items(), key=lambda kv: (-kv[1], kv[0])
         ):
             lines.append(f"      * {_cn(REASON_CN, key)}（{key}）：{cnt} 帧")
     else:
-        lines.append("  - 安全门/降级触发统计：全程无异常降级")
+        lines.append("  - 安全门拦截/降级统计：全程无安全门异常拦截")
+
+    recovery_counts = summary.get("recovery_counts", {})
+    if recovery_counts:
+        lines.append("  - 失败恢复退避统计：")
+        for key, cnt in sorted(recovery_counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            lines.append(f"      * {_cn(REASON_CN, key)}（{key}）：{cnt} 帧")
 
     lines.append(
         f"\n【关键战术事件时间轴（展示 {len(summary['events'])} / "

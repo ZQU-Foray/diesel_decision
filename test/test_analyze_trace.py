@@ -152,3 +152,27 @@ def test_empty_trace_handled_gracefully(tmp_path: Path):
     summary = analyze_trace.analyze_records(analyze_trace.load_jsonl(empty_file))
     assert summary["total_frames"] == 0
     assert "为空" in analyze_trace.format_chinese_report(summary)
+
+
+def test_missing_age_fields_flagged_and_recovery_separated():
+    rec1 = _make_record(1000, "Hold", "RecoveryCooldown", "Stop", "HoldFire")
+    del rec1["world_age_ms"]
+    rec1["pose_age_ms"] = -1
+    rec2 = _make_record(1050, "Hold", "RecoveryExhausted", "Stop", "HoldFire")
+    del rec2["world_age_ms"]
+
+    summary = analyze_trace.analyze_records([rec1, rec2])
+    assert summary["safety_counts"] == {}
+    assert summary["recovery_counts"] == {
+        "RecoveryCooldown": 1,
+        "RecoveryExhausted": 1,
+    }
+    assert summary["max_ages_ms"]["world"] is None
+    assert summary["missing_age_counts"]["world"] == 2
+    assert summary["missing_age_counts"]["pose"] == 1
+
+    report = analyze_trace.format_chinese_report(summary, source_name="bad.jsonl")
+    assert "缺失/异常" in report
+    assert "失败恢复退避统计" in report
+    assert "10 Hz 主状态最大延迟：缺失" in report
+    assert "-1 ms" not in report
