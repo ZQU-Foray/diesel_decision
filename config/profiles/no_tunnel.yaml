@@ -1,8 +1,12 @@
 # 赛场战术包：禁隧道安全模式
 # 适用于实测 243 mm 车高在 250 mm 隧道加铺地胶（赛规 §3.2.4）下有擦顶风险，
-# 或对方高频堵隧道场景：开局直接走外路抢占中央区。
+# 或对方高频堵隧道场景：启用开局任务并默认绕外路，同时联动导航后端关闭隧道强制通行区。
+# 点位采用官方 RMUL2027_3V3_V1.0.0.stp 红方参考坐标（蓝方由 robot_id=107 自动镜像），
+# 上车前仍须场地实测复核。
 diesel_decision_node:
   ros__parameters:
+    opening_enabled: true
+    opening_route: [2.40, 7.46, 0.0, 4.60, 7.46, 0.0, 6.00, 4.00, 0.0]
     tunnel_bypass_default: true
     tunnel_bypass_after_failures: 1
     dynamic_defend_scoring_enabled: true

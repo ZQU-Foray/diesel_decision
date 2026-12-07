@@ -10,10 +10,12 @@
 namespace diesel::decision {
 
 /// 单点地图代价查询结果（归一化至 [0, 1]，与具体导航库解耦）。
+/// 默认 fail-closed（valid=false,
+/// lethal=true）：地图缺失或查询失败时绝不视作自由格。
 struct MapCellCost {
-    bool valid = true;
-    double normalized_cost = 0.0; // 0.0=自由通行，1.0=致死/未知。
-    bool lethal = false;          // true 表示占据、禁行、未知或越界。
+    bool valid = false;
+    double normalized_cost = 1.0; // 0.0=自由通行，1.0=致死/未知。
+    bool lethal = true;           // true 表示占据、禁行、未知或越界。
 };
 
 /// 地图代价查询回调：输入为真实 map 坐标系 (map_x, map_y)（单位米）。

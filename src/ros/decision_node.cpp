@@ -124,10 +124,28 @@ RectZone rect_from_param(const std::vector<double> &v, const char *name)
 } // 匿名命名空间
 
 /// 单线程 2027 RMUL 3V3 原型决策节点；默认模拟导航，可选 diesel 核心适配器。
+///
 /// 话题契约：
 /// - 订阅 `/decision/prototype_world` (`PrototypeWorld`)
 /// - 发布 `/decision/prototype_status` (`PrototypeDecision`，含 4 通道正交意图)
-/// - 启用 diesel 后端时订阅 `map`、`odom`，发布 `cmd_vel`。
+/// - 启用 `backend:=diesel` 时订阅 `map`、`odom`，发布 `cmd_vel`。
+///
+/// 关键 ROS 2 参数契约（完整默认值见 `config/decision.yaml`）：
+/// - `backend` (`string`, 默认 `"mock"`): 导航后端选择（`"mock"` 或
+/// `"diesel"`）。
+/// - `max_state_age_ms` / `max_event_age_ms` / `max_medium_age_ms` /
+///   `max_pose_age_ms` (`int`, 毫秒): 10 Hz / 1 Hz / 3 Hz /
+///   定位分级看门狗上限。
+/// - `buffer_energy_eco_j` / `buffer_energy_eco_exit_j` (`int`, 焦耳):
+///   底盘缓冲能量节能滞回进入与退出阈值（要求 `exit >= enter`）。
+/// - `tunnel_bypass_default` (`bool`, 默认 `false`):
+///   置 `true` 时开局直接绕外路并同步关闭 `DieselNavigationBackend`
+///   隧道强制通行区。
+/// - `dynamic_defend_scoring_enabled` (`bool`, 默认 `true`):
+///   是否启用中央区动态防守评分器；当无实时代价图（如 `mock` 后端）时
+///   `MapCellCost` 默认 fail-closed 并自动回落至静态 `central_defend_points`。
+/// - `trace_log_path` (`string`, 默认 `""`):
+///   JSONL 决策黑匣子输出路径，留空关闭；非空时启动即校验可写性，失败抛出异常。
 class DecisionNode : public rclcpp::Node {
   public:
     DecisionNode() : Node("diesel_decision_node")
@@ -421,6 +439,13 @@ class DecisionNode : public rclcpp::Node {
         if (!trace_path.empty() && !trace_logger_.open(trace_path)) {
             throw std::invalid_argument("unable to open trace_log_path: " +
                                         trace_path);
+        }
+        if (config.dynamic_defend_scoring_enabled && backend == "mock") {
+            RCLCPP_WARN(
+                get_logger(),
+                "dynamic_defend_scoring_enabled=true with mock backend (no "
+                "costmap): scorer will fail-closed and fall back to static "
+                "central_defend_points");
         }
 
         const auto default_tree =

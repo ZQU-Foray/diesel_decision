@@ -74,6 +74,20 @@ void test_obstacle_and_inflation_filtering()
     const auto none = scorer.select(base_world(), policy, static_pts,
                                     std::nullopt, false, all_blocked, cfg);
     require(!none.valid, "all-lethal map must return invalid candidate");
+
+    // 默认构造的 MapCellCost 必须 fail-closed（valid=false, lethal=true），
+    // 地图查询失败返回默认结构时绝不能当作自由格放行。
+    const MapCellCost default_cell{};
+    require(!default_cell.valid && default_cell.lethal,
+            "default MapCellCost must fail-closed");
+    const CostQuery unavailable_map = [](double, double) {
+        return MapCellCost{};
+    };
+    const auto unavail =
+        scorer.select(base_world(), policy, static_pts, std::nullopt, false,
+                      unavailable_map, cfg);
+    require(!unavail.valid,
+            "unavailable map query must reject candidates fail-closed");
 }
 
 void test_42mm_lateral_evasion()
