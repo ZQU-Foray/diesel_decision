@@ -1,0 +1,50 @@
+diesel_decision_node:
+  ros__parameters:
+    backend: mock
+    tick_period_ms: 50
+    # 2027 通信协议分级看门狗（表 1-5 第 5–6 页）：
+    # 10 Hz 主通道 400 ms，1 Hz（0x0001/0x0101）2200 ms，3 Hz（0x0003/0x0204/0x0209）1000 ms，定位/视觉 250 ms。
+    max_state_age_ms: 400
+    max_event_age_ms: 2200
+    max_medium_age_ms: 1000
+    max_pose_age_ms: 250
+    # 用户拍板（2026-12-06）：<=30% 撤退，补给区回满（100%）再出山防 42mm 200 伤单发秒杀。
+    retreat_enter_hp_ratio: 0.30
+    retreat_exit_hp_ratio: 1.00
+    goal_frame: map
+    # 以下位置均以红方标准坐标系配置（蓝方由 robot_id=107 自动中心对称镜像），仅为占位值，须场地实测标定。
+    patrol_points: [1.0, 0.0, 0.0, 2.0, 1.0, 0.0]
+    retreat_point: [0.8, 7.2, 0.0]
+    # 开局任务默认关闭；实测并填入入口、出口、占领点后才能启用。
+    opening_enabled: false
+    # 启用时填写 opening_route: [入口x, 入口y, 入口yaw, 出口x, 出口y, 出口yaw, 占领x, 占领y, 占领yaw]
+    # 中央区躲 42mm 候选驻守点（红方标准坐标 x,y,yaw 三元组，M1 静态点集闭环，待场地实测标定）。
+    central_defend_points: [5.6, 4.0, 0.0, 6.4, 4.0, 0.0, 6.0, 3.6, 0.0, 6.0, 4.4, 0.0]
+    defend_reposition_interval_ms: 2000
+    defend_hurt_reposition_min_ms: 500
+    # RMUL 2027 3V3 场地与战术参数（来源：赛规 V1.0.0 与导航区域表）。
+    field_length_m: 12.0
+    field_width_m: 8.0
+    central_zone_center: [6.0, 4.0, 0.0]
+    central_zone_radius_m: 1.2
+    ally_tunnel_corridor: [3.00, 7.05, 4.00, 7.87]
+    enemy_supply_forbidden: [9.50, 0.00, 12.00, 2.50]
+    endgame_time_s: 15
+    short_pursue_max_radius_m: 2.5
+    short_pursue_min_hp_ratio: 0.50
+    short_pursue_min_ammo: 50
+    short_pursue_max_duration_ms: 5000
+    buffer_energy_eco_j: 25
+    heat_soft_margin: 40
+    conserve_ammo_threshold: 200
+    capture_timeout_ms: 30000
+    navigation_timeout_ms: 15000
+    cancel_timeout_ms: 1000
+    recovery_timeout_ms: 30000
+    pursuit_replan_distance_m: 0.5
+    # 自愈恢复：20 s 滑动时间窗内允许 2 次额外重试，2s->4s->8s 指数退避，穿隧道连续失败 2 次切绕外路。
+    failure_max_retries: 2
+    failure_cooldown_ms: 2000
+    failure_max_cooldown_ms: 8000
+    failure_window_ms: 20000
+    tunnel_bypass_after_failures: 2

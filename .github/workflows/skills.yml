@@ -1,0 +1,28 @@
+name: Skill execution tests
+
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+jobs:
+  patrol:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装行为树与编译依赖
+        run: |
+          apt-get update
+          apt-get install -y cmake g++ ros-jazzy-behaviortree-cpp
+      - name: 构建包含技能层的版本
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          cmake -S . -B /tmp/diesel-skills-build -DDIESEL_BUILD_SKILLS=ON
+          cmake --build /tmp/diesel-skills-build -j2
+      - name: 运行全部离线测试
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          ctest --test-dir /tmp/diesel-skills-build --output-on-failure

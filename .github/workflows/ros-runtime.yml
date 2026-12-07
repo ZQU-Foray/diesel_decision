@@ -1,0 +1,29 @@
+name: Prototype ROS runtime
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 ROS 原型依赖
+        run: |
+          apt-get update
+          apt-get install -y g++ cmake python3-colcon-common-extensions ros-jazzy-behaviortree-cpp ros-jazzy-rosidl-default-generators ros-jazzy-ament-index-cpp ros-jazzy-std-msgs ros-jazzy-rclpy ros-jazzy-rclcpp ros-jazzy-launch-ros
+      - name: 构建与离线测试
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths . --build-base /tmp/diesel-m1/build --install-base /tmp/diesel-m1/install --cmake-args -DDIESEL_BUILD_ROS=ON
+          source /tmp/diesel-m1/install/setup.bash
+          colcon test --build-base /tmp/diesel-m1/build --event-handlers console_direct+
+          colcon test-result --test-result-base /tmp/diesel-m1/build --verbose
+      - name: ROS 消息链路冒烟测试
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source /tmp/diesel-m1/install/setup.bash
+          python3 test/smoke_ros_runtime.py

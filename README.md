@@ -6,11 +6,514 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 
 决定「做什么」，但只输出**意图**——安全包络由技能层与安全门强制。
 
+## M1：2027 RMUL 3V3 哨兵决策重构基线（2026-12-06 冻结）
+
+本节结合《比赛规则手册 V1.0.0（20261015）》与《通信协议 V1.0.0（20261029）》，
+冻结 M1 阶段在 `diesel_decision` 内部落地的决策架构、状态契约与安全边界（破坏性演进原型接口，
+正式跨仓契约待 `diesel_interfaces` 冻结后适配）：
+
+1. **真实裁判协议口径与分级看门狗**：
+   - 对齐 3V3 常规串口实际可用命令码与原生频率：`0x0001`（1 Hz，比赛阶段与 300 s 剩余时间）、
+     `0x0003`（3 Hz，己方血量、总伤害差与双方控制度，开局各 600）、`0x0101`（1 Hz，`event_data_2`
+     bit 16–27 三控制区 2-bit 激活与 2-bit 控制状态，**不下发 0–5 进度**）、`0x0201`（10 Hz，`robot_id`
+     红7/蓝107、血量与三路 24V 供电状态）、`0x0202`（10 Hz，60 J 缓冲能量与 17mm 热量）、
+     `0x0204`（3 Hz，增益）、`0x0206`（事件，受击 `armor_id` 与扣血类型）、`0x0208`（10 Hz，750 允许发弹量）、
+     `0x0209`（3 Hz，补给区 bit 0、中央区 bit 13、隧道增益卡）。
+   - 分级新鲜度超时：1 Hz 通道默认 `2200 ms`，3 Hz 通道默认 `1000 ms`，10 Hz 通道默认 `400 ms`，
+     定位与视觉目标通道默认 `250 ms`（禁止把 1 Hz 裁判包绑死在 250 ms 全局看门狗上）。
+2. **红蓝方自动对称镜像**：
+   - 依据 `robot_id`（`7`=红方、`107`=蓝方），围绕 2027 3V3 场地（12 m × 8 m）中心 `(6.0, 4.0)` 自动执行
+     180° 中心对称坐标变换；配置 YAML 与核心策略统一以红方标准坐标系表达。
+3. **三个派生状态估计器**：
+   - **复活虚弱推导机（§3.3.2.2）**：`HP == 0` 判 `Dead`；`HP` 由 `0` 跃变至 `> 0` 且发射机构断电
+     （`shooter_output == false`）锁存 `Weak` 并开启 30 s 无敌计时；检测到己方补给区 RFID（`0x0209 bit 0`）
+     且发射机构恢复解锁（或零弹量时补给卡确认）后解除 `Weak`。
+   - **中央区 0–5 进度估计器（§3.3.4.1）**：根据 `0x0101` 激活状态按每秒 ±1 / 同激活暂停 / 均未激活非中立 -1
+     积分估计，并以控制状态硬校准（己控=5、敌控=5、中立≤4）。
+   - **受击压力与高威胁检测（`0x0206`）**：计算近 2 s 掉血速率（DPS）、识别单次 ≥150 血的 42mm 重装命中、
+     记录最近受击装甲板方向。
+4. **统一 L5-a/b/c 与 6 态技能闭环（消除 `hysteresis.cpp` 分裂）**：
+   - 保留 `decide(world, mask)` 统一签名，新增统一有状态入口 `decide(world, state, mask, config)`；
+     所有技能统一经 `compute_action_mask` → `decide` → `enforce_safety`，不再在滞回层绕开策略层。
+   - 6 态核心技能（外加 `Hold` 与兼容原型 `Patrol`）：
+     - `RecoverWeakness`：`Weak` 时安全门唯一放行，顶 30 s 无敌全速回己方补给区刷卡解虚弱，并**回满血（100%）再出山**；
+     - `OpeningCapture`：开局经隧道占领中央区，**支持按自身位姿断点续行**，隧道连续受阻自动降级绕外路；
+     - `RetreatAndHeal`：默认 `≤30%` 进入撤退、**回满（`100%`）出山**（防范 42mm 200 伤单发秒杀）；
+       效用由血量缺口、受击 DPS / 42mm 压力、残局剩余时间（最后 30 s 线性窗，结合往返补给+回满约 10.6 s 的赛规耗时）与控制度差（领先 ≥120 平滑归零）连续调制；
+     - `DefendCentral`：己方控区期间驻守，偏离中央区半径自动拉回，并按 YAML 候选点周期轮换（受击立即换点）躲避 42mm；
+       当 `0x0101` 单通道丢包超时且数据未损坏（10 Hz 主状态与导航正常）时，降级执行 `DefendCentral` 保圈开陀螺（严格屏蔽 `ShortPursue`、保留 `CentralZoneUnobserved` 诊断原因），杜绝长断流原地 `Hold` 变砖；若观测字段越界或时间戳倒退仍 fail-closed 停机；
+     - `RecaptureCentral`：中央区失控直扑抢点，由 `0x0209 bit 13` 与 `0x0101` 联合确认控区；
+     - `ShortPursue`：有条件短距前压（默认离中央区中心 ≤ `2.5 m`、硬围栏禁入对方补给禁区、己方控区安全、
+       `hp_ratio > 0.50`、`ammo > 50`、单次前压 ≤ `5000 ms`）。
+5. **4 通道正交意图 `Decision`**：
+   - `skill` + `reason`（导航/任务意图）
+   - `chassis_mode`：`Stop / AlignStraight（穿 820 mm 窄隧道强制禁陀螺） / FastMove / SpinVariable / EcoSave（缓冲能量 < 25 J 防断电 5 s）`，
+     向电控/RoboLink 提出在 `CONTROL_SNAPSHOT` 保留位原地扩展底盘模式字段，由 MCU 闭环生成随机变速陀螺
+   - `aim_policy`：`Scan360 / PreferZoneIntruder / PreferHeavy42mm / PreferLowHp / TurnToHurtArmor`
+   - `fire_policy`：`HoldFire（无已确认敌方目标/热量 > 220 软红线/虚弱/禁射/停机，L5-a 与 L5-c 双重 fail-closed 钳位） / Conserve（控 750 发） / BurstFull（确认目标且满足 1.5× 冷却增益/抢点/残局）`，
+     仅作为火控节流建议，不单独构成发射授权
+6. **自愈恢复（`FailureRecovery v2`）与单一 `ReactiveFallback` 主行为树**：
+   - 失败恢复改为**滑动时间窗计数 + 指数退避冷却 + 穿洞受阻切绕外路 + 成功/复活/新局重置**，杜绝整局永久 `Hold` 变砖。
+   - 行为树收束为单一 `behavior_trees/sentry_main.xml`（`ReactiveFallback` 主树 + Blackboard 端口 + 子技能树），支持 Groot2 调试，保留异步取消屏障。
+7. **模型演进边界**：
+   - 不采用 421M 文本决策模型（`Jev / Laya`）；M1–M2 以动态效用规则 + 区域候选点评分为主力，
+     M3 在离线轻量 2D 仿真压测后再评估是否以同源 `ActionMask` 接入轻量 Masked PPO/MLP（Ryzen 7840HS < 0.1 ms）。
+
+> **M1 当前构建与验证命令（`diesel_decision` 命名迁移后）**：
+> - 包名：`diesel_decision` · 头文件：`include/diesel/decision/*.hpp` · 命名空间：`diesel::decision`
+> - 节点：`diesel_decision_node` · 模拟发布器：`diesel_mock_world`
+> - CMake 开关：`-DDIESEL_BUILD_SKILLS=ON` / `-DDIESEL_BUILD_ROS=ON` / `-DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>`
+> - 冒烟脚本：`test/smoke_ros_runtime.py`、`test/smoke_diesel_ros_runtime.py`
+>
+> ```bash
+> source /opt/ros/jazzy/setup.bash
+> colcon --log-base ~/foray_build/diesel_m1/log build \
+>   --base-paths /mnt/hgfs/ZQU-Foray/foray_decision \
+>   --build-base ~/foray_build/diesel_m1/build \
+>   --install-base ~/foray_build/diesel_m1/install \
+>   --cmake-args -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation
+> ctest --test-dir ~/foray_build/diesel_m1/build/diesel_decision --output-on-failure
+> source ~/foray_build/diesel_m1/install/setup.bash
+> python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/smoke_ros_runtime.py
+> python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/smoke_diesel_ros_runtime.py
+> ```
+>
+> **M1 验证范围与口径区分（2026-12-07）**：
+> - **GitHub CI 实跑范围**（不含外部 `diesel_navigation` 源码）：
+>   - `.github/workflows/ci.yml`（`ros:humble`，默认开关 `OFF`）：仅编译核心库与 3 组核心 CTest + `clang-format` / `ruff` / `black`；
+>   - `.github/workflows/skills.yml`（`ros:jazzy`，`-DDIESEL_BUILD_SKILLS=ON`）：编译行为树与技能层，运行 8 组离线 CTest；
+>   - `.github/workflows/ros-runtime.yml`（`ros:jazzy`，`-DDIESEL_BUILD_ROS=ON`）：编译 `msg` 与 `diesel_decision_node`，运行 8 组 CTest 与 `test/smoke_ros_runtime.py`。
+> - **本机 Ubuntu ROS 2 Jazzy 含 `diesel_navigation` 联调实跑**（上述命令传入 `-DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）：
+>   额外编译 `diesel_nav_backend_test`（共 9 组 CTest）与运行 `test/smoke_diesel_ros_runtime.py`；
+>   PR #2 审稿整改（`0x0101` 断流降级驻守、无目标钳位 `HoldFire`、撤退连续效用调制）已于 2026-12-07 在本机 Ubuntu `~/foray_build/diesel_m1` 复测通过：**`ctest` 9/9 PASS（0.40 s）**、`smoke_ros_runtime.py`（OK，1.507 s）与 `smoke_diesel_ros_runtime.py`（PASS）。
+> - 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
+
+## 当前参赛范围与规则基线（2026-11-01）
+
+用户确认本项目面向 RMUL 2027 **3V3 对抗赛哨兵**。本轮核对用户提供的
+《比赛规则手册 V1.0.0（20261015）》与同版《机器人制作规范手册》，
+以下页码均为手册印刷页码，不宣称为后续最新版本。
+
+- 比赛规则 §3.1.3、表 3-5（20–21 页）：哨兵全自动运行，不允许多机通信；
+  初始允许发弹量 750，局内不可增加。因此删除原型“低弹药回去补弹”的
+  Resupply 意图、行为树和完成条件；低弹量不能触发补弹导航。
+  允许发弹量与物理存弹量不能长期混用同一个 ammo 字段。
+- §3.3.2（34–35 页）：死亡、复活、虚弱应分别建模；复活后虚弱期间发射机构
+  锁定、无法激活控制区，检测己方补给区交互卡后解除虚弱。不能只凭血量判断。
+- §3.3.4、§3.3.7（36–38 页）：三个控制区、双方各区占领进度与控制度是
+  任务目标；比赛胜负优先按控制度判定，不能沿用 2026 单中心点假设。
+- §3.3.1、§6.2.2（29–34、58–59 页）：还需落实发射锁定与热量状态、禁区
+  和非冲撞追击约束；仅有目标地图坐标不能直接认为该位置可安全导航。
+- 本仓后文 X5 机间协同属于通用规划，在本赛制不得启用；同一机器人内部
+  视觉、导航、决策和 MCU 的有线模块通信不应与机器人之间的多机通信混淆。
+- 制作规范表 2-8（30–31 页）说明裁判系统定位模块 RMUL 不适用；地图定位
+  来源仍需本队定位/导航模块提供，不能假设有官方定位数据可直接使用。
+
+当前已移除补弹原型，其他赛季适配仍未完成；通过测试不代表赛规适配完成。
+下一阶段先补比赛/存活/虚弱状态、赛季权限与任务区域，再接真实上下游。
+上述业务字段在官方通信协议中的可获取性、频率和时间戳仍须另行逐项核对。
+
+### 已确认的开局任务
+
+2026-11-01 用户明确：哨兵比赛开局经过隧道，前往主控制区占领。
+“洞”指场地隧道；用户于 2026-11-16 确认“主控制区”就是中央控制区，
+占领后优先留守防守。具体地图点位与停靠姿态待实测。
+该路线是本队策略要求，不是赛规要求所有机器人必须执行的固定路线。
+任务可分为等待比赛开始、前往隧道入口、穿越隧道、前往占领点、等待占领确认。
+路线需要表达入口/出口与通行走廊约束，只发最终占领点不能保证规划器经过隧道。
+导航到达不能代替交互卡激活及占领反馈；定位/导航异常、急停、死亡或虚弱需优先处理。
+穿越过程是否允许普通目标触发追击、受阻时等候还是改道，尚未确定；
+占领后优先留守防守已由用户确认。
+P6 已实现可选的开局任务原型；下文说明其开关、边界和验证范围。
+
+2026-11-16 用户补充本队哨兵的实际任务与通行能力：哨兵不上台；除中央控制区外，
+另外两个控制区有台阶，因此哨兵不承担前往那两个控制区占领的任务。
+本队哨兵的主要目标是占领并维持中央控制区控制，同时对敌方输出伤害。
+中央区防守与对敌输出可以并行设计，不能把输出伤害自动理解为离区追击；
+具体何时允许离区、哪些射击状态可用，需结合自瞄、裁判状态和安全约束确定。
+当前决策器只输出导航与战术意图，不直接授权发射。
+
+### 2027 哨兵任务边界（2026-11-16）
+
+本节为后续技能实现的需求基线；现有 XML 仍是原型，不能把建议任务当作已实现。
+依据比赛规则 V1.0.0 §3.3.2（35 页）、§3.3.4（36–37 页）与 §3.3.5.2
+（37 页），中央控制区存在占领进度和对抗激活，复活虚弱期间不能激活控制区，
+检测己方补给区交互卡后解除虚弱。隧道两处增益点的卡检测还涉及 3 秒窗口，
+现有入口/出口/占领点三段导航不能证明经过卡位或拿到增益。
+
+确定的任务顺序：比赛未开始或急停时保持；正常开局经己方隧道前往中央控制区；
+收到己方中央控制区占领反馈后留守防守；低血量撤退可中断普通任务；阵亡停止，
+复活虚弱时需前往己方补给区解除虚弱，确认解除后再参与控制区任务。
+`Pursue` 只能在不破坏中央控制区任务的条件下成为短时机动，不直接授权开火；
+对敌输出应优先考虑留守中央区时与自瞄/火控链路协作。
+
+### 留守时的对敌输出接口边界（待跨仓确认）
+
+中央区任务负责底盘位置与区域控制；对敌输出应与它并行，不能要求哨兵为了
+每次发现目标都离开控制区。决策器可向自瞄提出“启用目标搜索/跟踪”和目标偏好
+等高层意图，并接收带源时间戳的目标身份、敌我确认、锁定/丢失与模块健康状态。
+这些输入需分别做有效性和时效检查，不能因世界快照持续更新而刷新旧目标。
+
+是否允许实际发射由火控安全链综合裁判发射许可、热量/冷却、弹量、虚弱/阵亡、
+急停、敌我确认和硬件状态决定。决策意图、导航 `Pursue` 和自瞄锁定均不能单独
+视为发射授权。具体消息字段、目标 ID、频率、QoS、超时和接口 owner 需与
+`diesel_vision_backend`、`diesel_platform` 和接口仓负责人确定后再实现 ROS 适配。
+本节目前只是需求与接口边界，P10 代码尚未实现自瞄控制或发射链路。
+2026-11-18 用户 Ubuntu 截图确认自瞄后端 CTest 13/13 通过；截图未显示平台核心
+CTest 的结果。当前 `WorldSnapshotData` 仅提供单目标世界系位置/速度、装甲板号、
+跟踪状态、置信度和单调时间戳，没有明确的敌我确认，也没有可直接用于本仓
+`map` 导航目标的坐标变换契约。因此不能直接把它映射为 `enemy_confirmed=true`
+或 `target_goal`。联合构建测试通过不代表 ROS 数据链路、自瞄发射或实车联调完成。
+
+P10 原型已增加独立的中央区观测：己方/对方占领进度、己方控制状态、
+双方激活状态、整体有效性和独立时间戳。中央区防守技能的完成条件
+不是“导航到达”，而是持续控制或策略性退出；失去控制后直接回中央区重新占领，
+不复用只执行一次的开局穿隧道流程。虚弱解除任务需要己方补给区卡检测
+与状态解除反馈，不能用血量上升推断完成。若上述反馈缺失或过期，按安全门
+保持或降级，不推断“已占领”或“已解除虚弱”。
+
+待团队确认的策略参数包括：防守停靠点、允许短时追击的条件与最大离区距离、
+中央区失控后的回占路线、低血量撤退点及重新入场路线。这些参数不得直接用
+当前演示坐标或分数上车。
+
+### P10：中央区留守与失控回占原型
+
+启用 `opening_enabled` 并确认本局开局占领后，有状态策略只在中央区观测
+`central_zone_valid` 且独立时间戳新鲜、双方进度在 0～5 内时行动：
+己方控制中央区则选择 `DefendCentral`，失控则选择 `RecaptureCentral`。
+防守与回占均以 `opening_route` 的第三个位姿为目标；前者到达后持续运行，
+后者到达后仍等待己方控制反馈，超时交由有限失败恢复处理。
+占领反馈缺失、时间戳过期或进度非法时输出 Hold，低血量撤退、急停、
+阵亡和虚弱仍优先。通用追击不会抢占中央区任务。
+
+`main_zone_captured` 是开局占领确认输入；只有它与新鲜的己方中央区控制反馈
+同时成立，才锁存“本局曾完成开局占领”。中央区观测随后负责
+“现在是否仍受己方控制”，两者不能互相代替。ROS 原型消息增加中央区字段，
+观测源时间由节点换算到内部单调时钟；消息使用者需要重新编译。
+该原型尚未连接真实裁判数据，控制区进度与控制状态的正式映射仍待核对。
+回占目标点目前沿用开局占领点，真实回占路线和防守停靠姿态仍需地图验证。
+2026-11-16 用户 Ubuntu 截图显示 p10 的 CTest 8/8 通过，原型 ROS 运行测试
+返回 OK，导航适配器隔离域冒烟测试返回速度输出与急停归零 PASS。
+截图没有覆盖完整 `colcon build` 日志；这些结果仍不包含真实裁判反馈、
+自瞄输出、场地路径或底盘联调。
+
+### 当前补弹逻辑清理（2026-11-14）
+
+哨兵弹丸在准备阶段预装，比赛阶段的允许发弹量不能增加。当前技能集合为
+`Hold / Patrol / Pursue / Retreat / OpeningCapture`。低弹量或零弹量不会产生
+补弹意图；零弹量仍禁止追击，普通导航任务可继续执行。回血和复活虚弱解除
+仍是有效的补给区用途，但需要另外定义任务和反馈，本次不将其等同补弹。
+`PrototypeWorld` 与内部类型已移除补弹可用/完成字段，接口消费者须同步重编译。
+以下 P0–P6 小节是各版本的历史设计记录，其中 Resupply 描述不代表当前行为。
+
+## P0 离线演示版（2026-10-28）
+
+本目录是在可写工作区制作的第一版草稿。它有一个不依赖 ROS 运行时的 C++17
+决策核心，包含 L5-b 动作屏蔽、L5-a 规则效用打分、L5-c 基础安全复核和独立测试。
+当前只输出 `Hold / Patrol / Pursue / Resupply / Retreat` 这些**意图**，不发导航、
+云台、底盘或开火命令。赛季规则参数、ROS 2 消息、裁判系统和下位机接口尚未接入。
+
+代码入口是 `run_decision(world, now_ms, config)`；其中 `now_ms` 与
+`world.timestamp_ms` 必须来自同一个单调时钟，单位毫秒。
+`decide(world, mask)` 保留 README 指定的战术层统一签名。
+这一版的 `WorldSnapshot` 等类型只是本仓内部原型；跨仓类型确定后，应由
+`foray_interfaces` 的正式类型或边界适配器接入，不能让两份结构长期并存。
+
+离线构建和测试（需安装 C++17 编译器、CMake）：
+
+```bash
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/foray_decision_demo
+```
+
+ROS 2 Humble 环境中仍可使用下面的 `colcon build`；当前包尚无 ROS 2 节点或话题。
+`package.xml` 的维护者邮箱与许可证字段为草稿占位，合入前需由仓库维护者确认。
+
+### P0 示例
+
+若世界状态有效、数据新鲜、导航可用、血量与弹药充足，且没有确认敌人，
+规则决策器会返回 `Patrol`。看到目标但 IFF 尚未确认时仍保持原选择；
+确认敌人后才可能选择 `Pursue`。数据过期、急停或状态不合法时安全门返回 `Hold`。
+这些优先级和阈值是演示值，不代表比赛规则或实车参数。
+
 ---
+
+## P1：决策原因（2026-10-30）
+
+本轮保留 P0 的技能选择、评分、阈值和 `decide(world, mask)` 接口，
+为获胜技能记录 `DefaultPatrol / ConfirmedEnemy / LowAmmo / EmptyAmmo / LowHp`。
+没有正分候选时返回 `Hold + NoPositiveScore`；该原因只说明评分结果，
+不代表导航一定故障。安全门拦截时，原有异常原因覆盖战术选择原因。
+`Selected` 保留供旧调用者使用，原有枚举值不重新编号。
+提供 `decision_reason_name()` 将原因转换为稳定英文文本，demo 同时打印意图和原因。
+测试覆盖原因与意图的一致性、评分竞争、同分顺序、mask 排除与安全门覆盖。
+ROS 输入输出和技能执行留待后续实现。
+
+### P1 连续决策：撤退滞回
+
+新增有状态重载 `run_decision(world, now_ms, state, config)`，调用者为每台机器人
+保存独立的 `DecisionState`，不得每次调用重新创建；由同一线程串行调用。
+原无状态接口与评分逻辑保留，调用旧接口不会获得防抖效果。
+血量不高于进入阈值时锁定撤退，恢复到退出阈值及以上时解除；
+默认进入 30%、退出 50%，均为演示参数，不是比赛规则。
+锁定期间撤退优先于追击、巡逻和补给评分；导航不可用则 Hold，仍保留锁定。
+急停、无效或过期数据立即 Hold，且不更新锁定，避免坏数据错误解除撤退。
+阈值必须为有限数，且满足 0 <= 进入 < 退出 <= 1；错误配置返回 InvalidConfig。
+恢复到退出阈值的有效数据会解除锁定并重新运行普通评分。
+状态重置由调用者在新会话开始时显式执行 `state = DecisionState{}`。
+新增独立连续场景测试与 `foray_hysteresis_demo`，验证边界、断流、急停、导航故障
+及多机器人状态隔离。代码注释使用中文。
+
+有状态调用示例（状态在循环外创建）：
+
+```cpp
+DecisionState state;
+// 每次收到新状态时复用 state；重建它会丢失撤退历史。
+Decision result = run_decision(world, now_ms, state);
+```
+
+决策原因版本已在用户 Ubuntu 上通过 CTest 1/1 和九场景演示。
+滞回版本先通过 ARM GCC 的 C++17 语法检查；2026-10-31 又在 Windows 原生
+完成构建与运行验证，核心和滞回测试 2/2 通过，连续血量演示符合预期。
+Ubuntu 的滞回运行验证仍待用户确认。
+重新构建后 CTest 应有两个测试程序；使用 `foray_hysteresis_demo` 查看跨周期行为。
+
+已验证的 P0 基线：用户在 Ubuntu 上完成编译，CTest 1/1 通过，五个 demo 场景正常。
+正式开发源码目录为 `D:\ZQU-Foray\foray_decision`，对应 Ubuntu 共享路径
+`/mnt/hgfs/ZQU-Foray/foray_decision`；`foray_decision_v1` 保留为迁移前副本。
+P0 历史构建目录为 `/home/yilon/foray_build/p0`；迁入正式仓库后，
+P1 使用 `/home/yilon/foray_build/p1`；首次迁移需 `cmake --fresh` 重新配置，
+避免复用绑定旧源码路径的缓存。
+版本通过 Git 分支和提交管理，构建目录不保存源码历史。
 
 ## 快速开始
 
-> 本仓处于**初始化状态**，尚无源码。以下流程随 P0/P1 落地逐步可用。
+### P7：导航 dev 核心适配器（模拟 ROS 闭环已验证）
+
+`DieselNavigationBackend` 将 `diesel_navigation` 的 `NavEngine` 映射到本仓
+`NavigationBackend`：接收地图与 `map` 坐标位姿、启动目标、逐周期读取到达或失败、
+取消时立即清零速度。ROS 运行层可选 `backend:=diesel`，订阅 `map` 与 `odom`，
+并发布 `cmd_vel`。默认仍为 `mock`，不会自行启用真实底盘输出。
+启用前须提供导航库的 `shared.yaml`、车种 YAML、隧道区域表；缺任一文件即拒绝启动。
+位姿须在 `map` 坐标系，超过 250 ms 未更新即停止并上报导航失败。
+目前只消费静态占据图，不接动态障碍；裁判数据仍走 `PrototypeWorld`。
+`cmd_vel` 的实际坐标系、速度限幅与底盘接线必须在实车联调前核对。
+
+Ubuntu 使用独立目录编译，并把本地导航 `dev` 源码路径传入：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon --log-base ~/foray_build/p8/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p8/build --install-base ~/foray_build/p8/install --cmake-args -DFORAY_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/foray_navigation_dev
+ctest --test-dir ~/foray_build/p8/build/foray_decision --output-on-failure
+```
+
+预期新增 `foray_diesel_backend_test`。启用 ROS 后端需另行将
+`nav_params_file`、`nav_robot_file`、`nav_regions_file` 设为导航库对应文件的绝对路径。
+2026-11-14 用户截图确认 Ubuntu Jazzy p8 构建成功、CTest 7/7 通过，包含
+`foray_diesel_backend_test`。ROS 话题端到端与真实底盘仍未验证。
+
+下一步先在 Ubuntu 重新执行上面的 p8 `colcon build`（适配器现静态链接进安装节点），
+再在新终端运行隔离域冒烟测试：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/foray_build/p8/install/setup.bash
+python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/diesel_ros_runtime_test.py
+```
+
+脚本在本机独立 ROS 域发布自由地图、位姿与原型比赛状态，验证有速度输出且急停后
+速度归零；不会接入真实机器人。2026-11-14 用户 Ubuntu 截图确认输出 PASS。
+这证明决策原型经导航适配器产生速度并响应急停；尚未验证到达反馈、目标切换、
+真实地图隧道轨迹、定位坐标与底盘执行。
+
+### P6：隧道开局与主控制区占领原型
+
+启用 `opening_enabled` 后，`Running + Alive` 的有效快照优先选择
+`OpeningCapture`。低血量撤退、安全急停、导航不可用、阵亡与虚弱仍可中断它；
+普通追击和补给不能抢占开局任务。导航依次前往 `opening_route` 的三个地图位姿：
+隧道入口、隧道出口、主控制区占领点。到达占领点后持续等待独立的
+`main_zone_captured` 己方占领反馈及新鲜的中央区己方控制反馈；仅到达不能判定占领成功。两项反馈成立后，本局开局任务
+置为完成；P10 会根据当前中央区观测转入防守或回占。新一局进入非 Running 阶段时清除此标志。
+被中断后重新从入口开始。导航失败或占领反馈超时交由现有 FailureRecovery
+按冷却与预算重试，耗尽则 Hold。未配置真实点位前 `opening_enabled` 默认关闭。
+
+`config/decision.yaml` 中需将 `opening_route` 填为
+`[入口x, 入口y, 入口yaw, 出口x, 出口y, 出口yaw, 占领x, 占领y, 占领yaw]`，
+坐标为 `goal_frame` 坐标系下的米和弧度；三个位姿必须由地图标定确认。
+仅依次经过入口和出口**不能保证规划路径始终位于隧道走廊内**，还需要导航库提供
+走廊约束或验证实际路径。`main_zone_captured` 当前来自本仓原型 ROS 消息；正式
+裁判系统字段映射、时效校验和真实导航后端仍待联调。该原型不会向实车发送命令。
+
+Ubuntu 已用全新 `~/foray_build/p7` 目录验证 P6 源码；与旧安装环境混用时，
+先只 source ROS 基础环境，再使用全新构建目录：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon --log-base ~/foray_build/p7/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p7/build --install-base ~/foray_build/p7/install --cmake-args -DFORAY_BUILD_ROS=ON
+ctest --test-dir ~/foray_build/p7/build/foray_decision --output-on-failure
+source ~/foray_build/p7/install/setup.bash
+python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/ros_runtime_test.py
+```
+
+2026-11-07 用户截图确认 CTest 六组全部通过；P7 安装环境的 ROS 冒烟测试尚未执行。
+离线开局测试覆盖路点顺序、
+占领反馈等待、超时和低血量中断；真实隧道轨迹与占领反馈需接入上下游后验证。
+
+### P5：比赛与机器人生命周期安全门
+
+`WorldSnapshot` 新增内部原型 `MatchPhase` 与 `RobotLifeState`。两者默认 Unknown；
+只有明确收到 `Running + Alive` 的新鲜有效状态，Patrol/Pursue/Resupply/Retreat
+才可能进入 mask。准备阶段、比赛结束、阵亡、复活虚弱以及未知枚举值统一输出 Hold，
+并给出 `MatchNotRunning / RobotDead / RobotWeak / LifecycleUnknown` 诊断原因。
+L5-c 会独立复核这些状态，因此伪造允许某技能的 mask 也不能绕过生命周期约束。
+
+阵亡、虚弱或离开 Running 阶段会清除上一生命阶段的撤退与补给锁定；无效、过期、
+急停和未知生命周期不会用不可信数据更新连续决策状态。当前虚弱状态只安全保持，
+尚未实现“前往己方补给区交互卡解除虚弱”的独立技能；在点位、区域反馈与正式字段
+未确认前，不把通用 Retreat 或 Resupply 冒充为该任务。
+
+ROS `PrototypeWorld` 同步加入数值常量和两个字段；未知数值按 Unknown 处理。
+当前约定的正式数据路径是“裁判系统模块直接接入上位机 → 上位机解析/校验 → ROS
+业务消息或边界适配器 → 决策快照”，不是由决策器解析裁判底层帧。原型消息仍不是
+`foray_interfaces` 的正式契约，更新后必须重新构建并 source 安装环境。
+
+本机 ARM GCC 已对核心、生命周期测试与 demo 完成 C++17 严格语法检查；
+2026-11-07 用户截图确认 Ubuntu p5 五组 CTest 全通过，ROS 冒烟测试返回 OK。
+
+### P4：有限失败恢复与对接准备
+
+运行层按“战术选择 → FailureRecovery 过滤 → 技能执行 → 执行反馈”闭环运行。
+单台机器人持有独立恢复对象，整棵技能树失败才消耗一轮预算；重复 Failed 不重复计数。
+默认首次失败后最多额外执行两轮，每轮冷却 2000 ms，均为演示配置。
+每轮导航节点内部仍最多尝试三次，不能把两层重试误认为总共两次导航请求。
+恢复层先派发 Hold，必须收到执行器的 Hold/Idle，再经过冷却才允许重试；
+取消超时不视为旧任务已经停止，不得重发新目标或持续扣减预算。
+预算按技能在本会话累计，成功、急停或切换意图不清零；耗尽后该技能持续 Hold，
+新会话重建恢复对象才重置，当前 ROS 原型通过重启节点开始新会话，无在线清除服务。
+撤退/补给锁定不被清除，因此失败不会使低血量机器人自动转去追击。
+其他技能仍可由战术层正常选择；本轮不实现自动跳点、换路线或备用补给点。
+
+参数为 failure_max_retries（非负）与 failure_cooldown_ms（正毫秒）。
+状态消息保留 skill/reason 原始战术选择；effective_skill 是执行器复核后的实际请求，
+新增 dispatch_reason 表示恢复层结果，skill_failures 表示当前战术技能的会话失败次数。
+RecoveryCooldown 表示等待停止确认或冷却，RecoveryExhausted 表示预算耗尽。
+安全检查仍在执行器每周期运行，恢复层不放宽急停、数据新鲜度与目标条件。
+ROS 原型消息有追加字段，更新后须重建并 source 新安装环境，所有使用者同步更新。
+对接讨论清单见 [integration.md](integration.md)，其中待确认项不是正式跨仓契约。
+
+Windows 原生五组 CTest 已全部通过，含实际技能树拒绝后的恢复和取消确认延迟场景。
+2026-11-01 用户在 Ubuntu 的 p4 构建目录执行 CTest 五组全部通过（0.11 s），
+ROS 冒烟测试返回 OK（1.400 s，对话截图确认）。冒烟测试验证原型通信与正常/异常
+状态切换，故障重试与取消延迟由离线测试覆盖；尚未验证真实导航或电控。
+建议使用 ~/foray_build/p4 的独立 build/install/log，构建参数沿用下面 P3 命令，
+将路径中的 p3 改为 p4；CTest 预期五组，重新 source p4/install/setup.bash 后运行冒烟测试。
+
+### P3 五技能与 ROS 运行层（原型）
+
+本轮扩展现有五种技能，不新增开火能力。Hold 等待旧导航终止后保持；Patrol 循环巡逻；
+Retreat 前往配置撤退点并等待血量恢复；Resupply 前往补给点并等待明确补给完成信号
+及弹药恢复；Pursue 导航到已确认敌人的新鲜地图位置，不等于自动瞄准或开火。
+追击目标移动超过配置距离时取消旧目标，确认后再规划；目标失效或过期立即停止追击。
+除巡逻外，技能成功后保持完成态，不对同一意图重复发目标；失败仍需切换意图后重试。
+补给与恢复等待均有超时。进入/退出血量阈值及所有点位均为演示配置。
+
+新增 `FORAY_BUILD_ROS=ON`，自动启用技能层。ROS 节点使用 MockNavigation，
+仅验证 ROS 数据闭环，不连接电控、Nav2 或真实机器人。正式 foray_interfaces 契约未齐备，
+本仓局部定义 `PrototypeWorld` 和 `PrototypeDecision` 消息，只用于原型，不宣称正式跨仓 API。
+状态输入 `/decision/prototype_world`，输出 `/decision/prototype_status`；输入带源时间戳，
+节点同时检查 ROS 源时间年龄与本机单调时钟接收年龄，陈旧/未来/非法消息不能刷新有效状态。
+追击位置有独立时间戳；急停消息即使过期也会使节点保持，后续须收到有效解除消息。
+使用单线程 executor 与单调壁钟定时器，不混用 ROS 时间与核心毫秒时间。
+参数在启动时加载，变更后重启；不承诺运行时热更新。
+
+新增参数 YAML、launch、模拟状态发布器、ROS 冒烟测试和五技能离线测试。
+2026-11-01 用户在 Ubuntu ROS Jazzy 完成 ROS 版构建安装，四组离线 CTest
+全部通过，ros_runtime_test.py 返回 OK（对话截图验证）。这验证了原型话题链路，
+不代表真实导航、电控或完整比赛策略已经验收。
+
+有状态入口还会保持补给意图，直到收到补给完成且弹药充足的有效状态；
+急停/断流保留该记忆，低血量撤退优先，补给不可用时解除补给保持。
+P3 相比原型新增了追击位置与独立时间戳、补给完成反馈；它们仍是内部类型。
+
+Ubuntu 首次构建运行（构建、安装、日志均放本地 p3 目录，不使用 symlink-install）：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon --log-base ~/foray_build/p3/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p3/build --install-base ~/foray_build/p3/install --cmake-args -DFORAY_BUILD_ROS=ON
+source ~/foray_build/p3/install/setup.bash
+ctest --test-dir ~/foray_build/p3/build/foray_decision --output-on-failure
+ros2 launch foray_decision decision.launch.py mock_inputs:=true
+```
+
+另一个终端 source 相同 ROS 与 install 环境，再运行：
+
+```bash
+ros2 topic echo /decision/prototype_status
+```
+
+单独验证真实 ROS 通信（不要同时运行上述 demo 节点；测试会自启节点）：
+
+```bash
+python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/ros_runtime_test.py
+```
+
+预期离线 CTest 有四个测试程序；ROS 冒烟测试独立运行，检查启动缺数据、五种意图、
+急停、源数据过期和发布断流，不把它算作已通过的离线测试。
+参数位于 config/decision.yaml；话题可通过 ROS remap 修改。后端只接受 mock 参数值，
+真实 Nav2、MCU/RoboLink 以及正式消息接入仍未实现，不应把本原型用于驱动实车。
+
+### P2 离线技能执行原型（历史里程碑，当前功能以 P3 为准）
+
+本轮增加可选的 BehaviorTree.CPP 4 技能层（`FORAY_BUILD_SKILLS=ON`），
+默认关闭以保留纯 C++17 决策核心的独立构建。依赖由环境安装，不自动下载。
+实现 `Patrol`：检查导航、选择配置巡逻点、导航、到达后推进下一点。
+XML 使用有限次数重试；导航超时必须先取消并等待终态，才允许重试。
+巡逻命令持续存在时不会重复发送运行中的目标；一轮成功后再前往下一点。
+失败会锁存，必须切换到 Hold 或其他意图后再请求 Patrol 才重新启动。
+
+技能调度器每周期复用基础安全门检查输入意图；急停、断流和导航失效触发停止。
+切换意图时先 halt 行为树并请求异步取消，确认旧目标结束前禁止新目标。
+取消等待超时后报告失败，仍不允许启动新目标；后端最终确认停止后才能释放占用。
+本轮只实现 Patrol，Retreat/Pursue/Resupply 在旧目标停止后报告 Unsupported。
+因此它仍不具备完整比赛执行能力；Hold 表示不启动新目标，取消未确认时不能声称已停止。
+`NavigationBackend` 是单机器人独占的非阻塞接口，适配器须只返回当前目标的状态，
+未来 Nav2 适配时须使用 goal handle/UUID 隔离迟到反馈。所有调用由同一线程执行。
+本轮使用 `MockNavigation` 注入成功、失败、拒绝、永不完成和取消延迟，不连接硬件。
+导航点显式包含 frame_id、米制 x/y 和弧度 yaw；演示点不代表赛场坐标。
+巡逻点、导航超时和取消超时由构造参数配置；使用传入单调时钟，不在 tick 内休眠。
+XML 文件路径由命令行或调用者传入；部署时安装在 share/foray_decision/behavior_trees。
+
+在已安装 BehaviorTree.CPP 4 的 Ubuntu ROS 环境中：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+cmake -S /mnt/hgfs/ZQU-Foray/foray_decision -B ~/foray_build/p2 -DFORAY_BUILD_SKILLS=ON
+cmake --build ~/foray_build/p2 -j2
+ctest --test-dir ~/foray_build/p2 --output-on-failure
+~/foray_build/p2/foray_patrol_demo /mnt/hgfs/ZQU-Foray/foray_decision/behavior_trees/patrol.xml
+```
+
+若配置报告找不到 behaviortree_cpp，可安装 `sudo apt install ros-jazzy-behaviortree-cpp`
+后重新 source ROS 环境。启用技能层时预期注册三个 CTest 测试程序。
+已知安装差异：ROS/ament 通常导出 `behaviortree_cpp::behaviortree_cpp`，
+独立安装导出 `BT::behaviortree_cpp`；构建配置自动探测实际存在的目标并打印选择结果。
+若包已找到但目标缺失，不应通过反复安装依赖处理，应核对包的导出目标。
+新增 skills.yml 在 PR 或手动触发时验证完整技能构建，尚未在远端执行。
+
+2026-10-31 本机验证：Windows 便携 Zig 0.13.0（Clang 18）配合
+BehaviorTree.CPP 4.6.2 完成技能版本构建，CTest 三个程序全部通过。
+临时第三方依赖的静态安装导出包含 minitrace 修正，仅用于 Windows 本机验证，
+没有纳入本仓或修改行为树运行代码；Ubuntu 使用 ROS 已发布的依赖包。
+巡逻 demo 可编译，但 Windows 应用控制策略阻止其启动；未绕过该限制。
+技能执行已由测试运行覆盖，Ubuntu demo 及 ROS Jazzy 构建仍待实际确认。
+
+RL 后续只替换战术意图选择器；执行器继续消费相同 Decision，不引入训练依赖。
+撤退滞回当前由有状态决策入口管理；RL 接入前还需把锁定状态纳入观测与同源 mask，
+本轮没有宣称完成训练与部署一致性。执行器与战术入口应使用同一套 DecisionConfig。
+
+> 下列运行方式属于未来的完整装配；P0 可先按上面的离线测试流程验证。
 
 ```bash
 # 1. 拉取（仓齐备后改为从元仓 diesel_ws 一键拉取）
