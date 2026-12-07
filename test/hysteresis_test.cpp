@@ -254,6 +254,20 @@ void test_buffer_energy_hysteresis_and_heavy_suppression()
 
     world.hardware.buffer_energy_j = 20;
     (void)run_decision(world, 1000, state, cfg);
+    (void)run_decision(world, 1600, state, cfg);
+    require(!state.eco_save_active,
+            "stale world must clear stale eco_save_active latch");
+
+    world.hardware.buffer_energy_j = 20;
+    (void)run_decision(world, 1000, state, cfg);
+    world.valid = false;
+    (void)run_decision(world, 1000, state, cfg);
+    require(!state.eco_save_active,
+            "invalid world must clear stale eco_save_active latch");
+    world.valid = true;
+
+    world.hardware.buffer_energy_j = 20;
+    (void)run_decision(world, 1000, state, cfg);
     world.hardware.buffer_energy_j = 28;
     world.derived.heavy_hit_recent = true;
     d = run_decision(world, 1000, state, cfg);

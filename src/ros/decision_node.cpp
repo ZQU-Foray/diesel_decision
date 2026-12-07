@@ -207,28 +207,44 @@ class DecisionNode : public rclcpp::Node {
         policy_.field_width_m = declare_parameter("field_width_m", 8.0);
         policy_.central_zone_radius_m =
             declare_parameter("central_zone_radius_m", 1.2);
-        policy_.endgame_time_s =
-            static_cast<std::uint16_t>(declare_parameter("endgame_time_s", 15));
+        const auto endgame_s = declare_parameter("endgame_time_s", 15);
         policy_.short_pursue_max_radius_m =
             declare_parameter("short_pursue_max_radius_m", 2.5);
         policy_.short_pursue_min_hp_ratio =
             declare_parameter("short_pursue_min_hp_ratio", 0.50);
-        policy_.short_pursue_min_ammo =
-            static_cast<int>(declare_parameter("short_pursue_min_ammo", 50));
-        policy_.short_pursue_max_duration_ms = static_cast<std::uint64_t>(
-            declare_parameter("short_pursue_max_duration_ms", 5000));
-        policy_.buffer_energy_eco_j = static_cast<std::uint16_t>(
-            declare_parameter("buffer_energy_eco_j", 25));
-        policy_.buffer_energy_eco_exit_j = static_cast<std::uint16_t>(
-            declare_parameter("buffer_energy_eco_exit_j", 32));
-        if (policy_.buffer_energy_eco_exit_j < policy_.buffer_energy_eco_j) {
+        const auto pursue_min_ammo =
+            declare_parameter("short_pursue_min_ammo", 50);
+        const auto pursue_max_ms =
+            declare_parameter("short_pursue_max_duration_ms", 5000);
+        const auto eco_enter = declare_parameter("buffer_energy_eco_j", 25);
+        const auto eco_exit = declare_parameter("buffer_energy_eco_exit_j", 32);
+        const auto heat_margin = declare_parameter("heat_soft_margin", 40);
+        const auto conserve_ammo =
+            declare_parameter("conserve_ammo_threshold", 200);
+        if (!std::isfinite(policy_.field_length_m) ||
+            policy_.field_length_m <= 0.0 ||
+            !std::isfinite(policy_.field_width_m) ||
+            policy_.field_width_m <= 0.0 ||
+            !std::isfinite(policy_.central_zone_radius_m) ||
+            policy_.central_zone_radius_m <= 0.0 ||
+            !std::isfinite(policy_.short_pursue_max_radius_m) ||
+            policy_.short_pursue_max_radius_m <= 0.0 ||
+            !std::isfinite(policy_.short_pursue_min_hp_ratio) ||
+            policy_.short_pursue_min_hp_ratio < 0.0 ||
+            policy_.short_pursue_min_hp_ratio > 1.0 || endgame_s < 0 ||
+            pursue_min_ammo < 0 || pursue_max_ms <= 0 || eco_enter < 0 ||
+            eco_exit < eco_enter || heat_margin < 0 || conserve_ammo < 0) {
             throw std::invalid_argument(
-                "buffer_energy_eco_exit_j must be >= buffer_energy_eco_j");
+                "invalid tactical or threshold parameters");
         }
-        policy_.heat_soft_margin = static_cast<std::uint16_t>(
-            declare_parameter("heat_soft_margin", 40));
-        policy_.conserve_ammo_threshold =
-            static_cast<int>(declare_parameter("conserve_ammo_threshold", 200));
+        policy_.endgame_time_s = static_cast<std::uint16_t>(endgame_s);
+        policy_.short_pursue_min_ammo = static_cast<int>(pursue_min_ammo);
+        policy_.short_pursue_max_duration_ms =
+            static_cast<std::uint64_t>(pursue_max_ms);
+        policy_.buffer_energy_eco_j = static_cast<std::uint16_t>(eco_enter);
+        policy_.buffer_energy_eco_exit_j = static_cast<std::uint16_t>(eco_exit);
+        policy_.heat_soft_margin = static_cast<std::uint16_t>(heat_margin);
+        policy_.conserve_ammo_threshold = static_cast<int>(conserve_ammo);
 
         policy_.ally_tunnel_corridor = rect_from_param(
             declare_parameter<std::vector<double>>("ally_tunnel_corridor",
@@ -277,6 +293,11 @@ class DecisionNode : public rclcpp::Node {
         config.target_max_age_ms = policy_.max_pose_age_ms;
         config.pursuit_replan_distance_m =
             declare_parameter("pursuit_replan_distance_m", 0.5);
+        if (!std::isfinite(config.pursuit_replan_distance_m) ||
+            config.pursuit_replan_distance_m <= 0.0) {
+            throw std::invalid_argument(
+                "pursuit_replan_distance_m must be positive");
+        }
 
         auto pose = [&config](const std::vector<double> &v) {
             if (v.size() != 3) {

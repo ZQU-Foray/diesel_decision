@@ -33,16 +33,15 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         enforce_safety(world, state, raw_mask,
                        {Skill::Hold, DecisionReason::Selected}, now_ms, config);
 
-    if (probe.reason == DecisionReason::EmergencyStop) {
-        // 急停切断底盘动力后缓冲能量会回满，清掉节能锁存避免恢复后残留误降功率；
-        // 保留 retreat_active / weakness_recovery_active 不被急停错误解除。
-        state.eco_save_active = false;
-        return probe;
-    }
-
-    if (probe.reason == DecisionReason::InvalidWorld ||
+    if (probe.reason == DecisionReason::EmergencyStop ||
+        probe.reason == DecisionReason::InvalidWorld ||
         probe.reason == DecisionReason::StaleWorld ||
         probe.reason == DecisionReason::LifecycleUnknown) {
+        // 急停/坏数据/超时均会切断底盘输出并切 Stop，清掉短时缓冲能量节能锁存，
+        // 避免恢复通信后残留误降功率；若恢复时缓冲仍 < 25
+        // J，首帧会立即重入节能。 保留 retreat_active /
+        // weakness_recovery_active 不被异常帧误解除。
+        state.eco_save_active = false;
         return probe;
     }
 
