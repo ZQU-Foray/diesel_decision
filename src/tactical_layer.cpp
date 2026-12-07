@@ -108,8 +108,11 @@ FirePolicy select_fire_policy(Skill skill, const WorldSnapshot &world,
                               std::uint64_t now_ms,
                               const DecisionConfig &config, bool endgame)
 {
-    if (skill == Skill::RecoverWeakness ||
-        world.robot_life_state != RobotLifeState::Alive || world.ammo <= 0 ||
+    // 无已确认敌方目标或停机/虚弱/无弹/断电时一律 fail-closed 停火，
+    // 禁止在无目标时输出 BurstFull 或 Conserve。
+    if (skill == Skill::Hold || skill == Skill::RecoverWeakness ||
+        world.robot_life_state != RobotLifeState::Alive ||
+        !world.enemy_visible || !world.enemy_confirmed || world.ammo <= 0 ||
         !world.hardware.shooter_power_on) {
         return FirePolicy::HoldFire;
     }

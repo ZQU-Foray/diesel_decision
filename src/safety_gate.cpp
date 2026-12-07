@@ -162,10 +162,14 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
         }
     }
 
+    // L5-c 火控目标性与热量/供电硬安全钳位：无已确认敌方目标、停机、无弹、
+    // 发射机构断电或接近 260 热量软红线时强制 HoldFire，任何上游策略不可绕过。
     const bool heat_fresh = channel_fresh(
         world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
         now_ms, config.max_fast_age_ms);
-    if (world.ammo <= 0 || !world.hardware.shooter_power_on ||
+    if (approved.skill == Skill::Hold || !world.enemy_visible ||
+        !world.enemy_confirmed || world.ammo <= 0 ||
+        !world.hardware.shooter_power_on ||
         (heat_fresh && world.hardware.shooter_heat + config.heat_soft_margin >=
                            world.hardware.shooter_heat_limit)) {
         approved.fire_policy = FirePolicy::HoldFire;

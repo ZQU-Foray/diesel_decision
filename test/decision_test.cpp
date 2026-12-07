@@ -109,18 +109,35 @@ void test_gate_rejects_bypass_and_clamps_channels()
                 forged_result.reason == DecisionReason::MaskedAction,
             "safety gate must reject unconfirmed target even with forged mask");
 
-    // 隧道走廊中伪造小陀螺必须被安全门钳位为 AlignStraight。
+    // 隧道走廊中伪造小陀螺必须被安全门钳位为 AlignStraight；
+    // 同时无已确认敌方目标时，伪造的 BurstFull 必须被 L5-c 钳位为 HoldFire。
     world.derived.in_tunnel_corridor = true;
     Decision spin_in_tunnel{Skill::Patrol, DecisionReason::DefaultPatrol,
                             ChassisMode::SpinVariable, AimPolicy::Scan360,
                             FirePolicy::BurstFull};
     const Decision clamped_tunnel =
         enforce_safety(world, mask, spin_in_tunnel, 1000);
-    require(clamped_tunnel.chassis_mode == ChassisMode::AlignStraight,
-            "safety gate must clamp SpinVariable to AlignStraight in tunnel");
+    require(clamped_tunnel.chassis_mode == ChassisMode::AlignStraight &&
+                clamped_tunnel.fire_policy == FirePolicy::HoldFire,
+            "safety gate must clamp SpinVariable in tunnel and HoldFire "
+            "without confirmed enemy");
 
-    // 缓冲能量低于 25 J 时（非隧道）必须钳位为 EcoSave。
+    // 确认敌方目标且热量安全时，L5-c 正常放行
+    // BurstFull；无确认目标（仅可见）仍钳位 HoldFire。
     world.derived.in_tunnel_corridor = false;
+    world.enemy_visible = true;
+    world.enemy_confirmed = false;
+    require(
+        enforce_safety(world, mask, spin_in_tunnel, 1000).fire_policy ==
+            FirePolicy::HoldFire,
+        "safety gate must hold fire when target is visible but unconfirmed");
+    world.enemy_confirmed = true;
+    require(enforce_safety(world, mask, spin_in_tunnel, 1000).fire_policy ==
+                FirePolicy::BurstFull,
+            "safety gate must allow BurstFull when enemy is confirmed and heat "
+            "is safe");
+
+    // 缓冲能量低于 25 J 时（非隧道）必须钳位为 EcoSave，近热限钳位 HoldFire。
     world.hardware.power_heat_valid = true;
     world.hardware.power_heat_timestamp_ms = 950;
     world.hardware.buffer_energy_j = 15;
@@ -229,9 +246,12 @@ void test_2027_dynamic_utility_and_short_pursue()
     require(run_decision(w, 10100, state, config).skill == Skill::DefendCentral,
             "target in enemy supply forbidden zone must not trigger pursue");
 
-    // 5. 残局最后 10 s 血量降到 20% 但控制度胶着 -> 拼死守中央区不逃跑。
+    // 5. 残局最后 10 s 血量降到 20% 但控制度胶着 -> 拼死守中央区不逃跑；
+    // 无已确认目标时（即使有冷却增益/残局）仍必须 HoldFire，确认敌车后放行
+    // BurstFull。
     w.enemy_visible = false;
     w.enemy_confirmed = false;
+    w.derived.has_tunnel_cooling_buff = true;
     w.hp_ratio = 0.20;
     w.metrics.match_time_valid = true;
     w.metrics.match_time_timestamp_ms = 9500;
@@ -240,11 +260,25 @@ void test_2027_dynamic_utility_and_short_pursue()
     w.metrics.score_timestamp_ms = 9800;
     w.metrics.ally_control_degree = 120;
     w.metrics.enemy_control_degree = 110;
+    const auto endgame_no_target = run_decision(w, 10100, state, config);
+    require(endgame_no_target.skill == Skill::DefendCentral &&
+                endgame_no_target.reason ==
+                    DecisionReason::EndgameHoldCentral &&
+                endgame_no_target.fire_policy == FirePolicy::HoldFire,
+            "endgame without confirmed enemy must hold central with HoldFire");
+
+    w.enemy_visible = true;
+    w.enemy_confirmed = true;
+    w.target_goal = NavigationGoal{"map", 10.5, 1.0, 0.0};
+    w.target_timestamp_ms = 10050;
     const auto endgame_hold = run_decision(w, 10100, state, config);
     require(endgame_hold.skill == Skill::DefendCentral &&
                 endgame_hold.reason == DecisionReason::EndgameHoldCentral &&
                 endgame_hold.fire_policy == FirePolicy::BurstFull,
-            "endgame close match must hold central zone instead of retreating");
+            "endgame with confirmed enemy must hold central with BurstFull");
+    w.derived.has_tunnel_cooling_buff = false;
+    w.enemy_visible = false;
+    w.enemy_confirmed = false;
 
     // 6. 非残局遭受 42mm 重装打击且血量 50% -> 提前触发 HighThreatRetreat。
     w.metrics.stage_remain_time_s = 120;
