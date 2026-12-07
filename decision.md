@@ -17,7 +17,7 @@ Decision: 在 `feat/rmul2027-m1-core` 原地分三步提交完成整改，同时
 
 Breaking Changes: 无破坏性 API 变更；`0x0101` 非损坏单通道断流的行为由 `Hold` 升级为降级 `DefendCentral (CentralZoneUnobserved)`，无确认目标时的 `fire_policy` 收紧为 `HoldFire`。
 
-Validation: 已新增覆盖 28 s（561 帧）`0x0101` 断流 0 帧 Hold 与恢复自愈、L5-c 目标性钳位 `HoldFire`、连续时间/控制度差/DPS 三维度撤退调制单测；本机 `clang-format`、GCC 15 `-Wall -Wextra -Wpedantic` 与 `ruff` 全绿，待 Ubuntu `~/foray_build/diesel_m1` 复测 `colcon build` + `ctest`（9/9）+ 两项 ROS 冒烟通过后推送更新 PR #2。
+Validation: 已新增覆盖 28 s（561 帧）`0x0101` 断流 0 帧 Hold 与恢复自愈、L5-c 目标性钳位 `HoldFire`、连续时间/控制度差/DPS 三维度撤退调制单测；本机 `clang-format`（31 文件）、GCC 15 `-Wall -Wextra -Wpedantic`（22 源文件）与 `ruff` 全绿；2026-12-07 用户已在 Ubuntu ROS 2 Jazzy `~/foray_build/diesel_m1` 复测确认 `colcon build`、`ctest` **9/9 PASS（0.40 s）**、`smoke_ros_runtime.py`（OK，1.507 s）与 `smoke_diesel_ros_runtime.py`（PASS）全部通过。
 
 ## Decision
 

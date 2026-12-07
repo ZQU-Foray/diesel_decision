@@ -85,7 +85,7 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 >   - `.github/workflows/ros-runtime.yml`（`ros:jazzy`，`-DDIESEL_BUILD_ROS=ON`）：编译 `msg` 与 `diesel_decision_node`，运行 8 组 CTest 与 `test/smoke_ros_runtime.py`。
 > - **本机 Ubuntu ROS 2 Jazzy 含 `diesel_navigation` 联调实跑**（上述命令传入 `-DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）：
 >   额外编译 `diesel_nav_backend_test`（共 9 组 CTest）与运行 `test/smoke_diesel_ros_runtime.py`；
->   本轮 PR #2 审稿整改（`0x0101` 断流降级驻守、无目标钳位 `HoldFire`、撤退连续效用调制）完成后待 Ubuntu 复测 9/9 与两项冒烟。
+>   PR #2 审稿整改（`0x0101` 断流降级驻守、无目标钳位 `HoldFire`、撤退连续效用调制）已于 2026-12-07 在本机 Ubuntu `~/foray_build/diesel_m1` 复测通过：**`ctest` 9/9 PASS（0.40 s）**、`smoke_ros_runtime.py`（OK，1.507 s）与 `smoke_diesel_ros_runtime.py`（PASS）。
 > - 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
 
 ## 当前参赛范围与规则基线（2026-11-01）
