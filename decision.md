@@ -31,7 +31,13 @@ Decision: 直接在当前整合分支 `feat/rmul2027-m3a-realmap` 上一次性�
 
 Breaking Changes: `MapCellCost{}` 默认构造语义由乐观自由格改为 fail-closed 致死/无效格（仅影响未显式填充 `valid=true` 的旧调用方）；其余改动全部向后兼容。
 
-Validation: 本机已完成全部改动文件的 `clang-format --dry-run --Werror`、GCC 15 `-std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only`、`ruff` 与 3 项 Python 复盘单测；待本机 Ubuntu ROS 2 Jazzy 以 **`-DCMAKE_BUILD_TYPE=Release`** 在 `~/foray_build/diesel_m3a` 完成 13/13 CTest、`pytest` 3/3、`diesel_battle_sim_cli --compare 4000` 大样本实测、`diesel_real_map_demo` + `analyze_trace.py` 与两项 ROS 冒烟验收。
+Validation: 2026-12-08 已通过 SSH 在本机 Ubuntu 24.04 ROS 2 Jazzy（`~/foray_build/diesel_m3a`，`-DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）完成全量实测验收：
+- 首轮复测时，新接入的独立安全预言机精准捕获到一处此前被掩盖的真实 fail-open 缺陷：`StateEstimator::update_lifecycle()` 在 `world.robot_life_state == Dead` 时遇下一 50 ms 帧仍携带滞后 10 Hz `0x0201 current_hp > 0` 会覆写成 `Alive`；已在 `d9fd98a` 修复为显式 `Dead` fail-closed 并补充 `test_explicit_dead_stays_fail_closed_against_lagged_hp` 单测；
+- 增量 `Release` 编译通过（`9.58 s`），`ctest` **13/13 PASS**（`5.74 s`，含 `#6 diesel_battle_sim_test` `0.38 s`、`#7 diesel_trace_logger_test` `0.04 s`、`#13 diesel_real_map_integration_test` `4.98 s`）；
+- `pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.20 s`）；
+- `diesel_battle_sim_cli 20`（`seed=202700, Release(NDEBUG)`）6 场景全部 `独立安全预言机违规=0`、单帧 `0.42–0.51 μs`（`P99=0.82–0.96 μs`）；
+- `diesel_battle_sim_cli --compare 4000`（`n=4000, seed=202700, Release(NDEBUG)`）全部 `独立安全预言机违规=0`：完整 M2.5 `27.65% / 控度差 -70.84 / 控区 79.06 s / 阵亡 1.20`，对照 A（无动态躲弹）`26.77% / -74.32 / 77.95 s / 1.20`，对照 B（无节能滞回）`28.68% / -71.54 / 78.71 s / 1.15`；
+- `diesel_real_map_demo --dump-trace 3 /tmp/real_bypass.jsonl` + `analyze_trace.py` 4 场景 0 碰撞且场景 3 无敌目标 100% `HoldFire`、`RecoveryCooldown` 与安全门统计清晰分离；`smoke_ros_runtime.py`（OK，`2.761 s`）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
 
 ## Decision
 

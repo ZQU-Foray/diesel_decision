@@ -45,12 +45,19 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 >   实体墙碰撞=0、动态障碍碰撞=0（红方穿洞 `9.15 s / 7.06 m` 最小净空 `0.258 m`、蓝方镜像 `9.15 s / 7.05 m` 最小净空
 >   `0.259 m`、堵洞绕外路 `16.65 s / 9.95 m` 最低 `Y = 2.63 m` 最小净空 `0.238 m`、中央区动态换点 4 选 4 达且距动态障碍
 >   `0.65–0.93 m`）；`smoke_ros_runtime.py`（OK）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
-> - **PR #2 / #3 / #4 审阅缺陷清零（当前分支 `feat/rmul2027-m3a-realmap`，待 Ubuntu `-DCMAKE_BUILD_TYPE=Release` 复测）**：
->   已同步 PR #2 核心修复（`0x0101` 单通道超时降级防守、`HoldFire` 无目标 fail-closed、连续撤退效用）并逐项修复 PR #3/#4
->   暴露的 12 处真实缺陷（`MapCellCost` 默认 fail-closed、`MaintainCentralControl` 独立计时防抖、`BattleSim` 独立安全预言机 +
->   物理底盘陀螺角速度惯性模型 + 真实 `CostQuery` + 隧道堵路走廊命中、`tactical_layer` 弹量节流死代码与隧道仅 X 轴外扩、
->   `hysteresis` 异常帧清 `eco_save_active`、JSONL 真实落盘解析离线重放测试、`analyze_trace.py` 缺失延迟报错与恢复统计分离、
->   `no_tunnel.yaml` 补全开局参数及 ROS 参数全量校验/文档）。
+> - **PR #2 / #3 / #4 审阅缺陷清零与 Ubuntu Release 全量复测（2026-12-08，`feat/rmul2027-m3a-realmap` `d9fd98a`）**：
+>   - 已同步 PR #2 核心修复并逐项修复 PR #3/#4 暴露的 12 处真实缺陷（`MapCellCost` 默认 fail-closed、`MaintainCentralControl`
+>     独立计时防抖、`BattleSim` 独立安全预言机 + 物理底盘陀螺角速度惯性模型 + 真实 `CostQuery` + 隧道堵路走廊命中、
+>     `tactical_layer` 弹量节流死代码与隧道仅 X 轴外扩、`hysteresis` 异常帧清 `eco_save_active`、JSONL 真实落盘解析离线重放测试、
+>     `analyze_trace.py` 缺失延迟报错与恢复统计分离、`no_tunnel.yaml` 补全开局参数及 ROS 参数全量校验/文档）；
+>   - 新接入的独立安全预言机首次在 Ubuntu 复测中真实捕获 `StateEstimator::update_lifecycle()` 缺陷（显式 `Dead` 在下一 50 ms
+>     帧遇滞后非零 `0x0201 current_hp` 时被 fail-open 覆写成 `Alive`），已在 `d9fd98a` 修复并补齐回归单测；
+>   - **Ubuntu ROS 2 Jazzy `~/foray_build/diesel_m3a`（`-DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）复测通过**：
+>     - `ctest`：**13/13 PASS**（`5.74 s`，含 `#6 diesel_battle_sim_test` `0.38 s`、`#7 diesel_trace_logger_test` `0.04 s`、`#13 diesel_real_map_integration_test` `4.98 s`）；
+>     - `pytest -v test/test_analyze_trace.py`：**3/3 PASS**（`0.20 s`）；
+>     - `diesel_real_map_demo --dump-trace 3 /tmp/real_bypass.jsonl` + `scripts/analyze_trace.py`：4 场景实体墙/动态障碍碰撞均=0，
+>       场景 3 无敌目标时火控 100% 保持 `HoldFire`（334 帧）、安全门统计与失败恢复退避（`RecoveryCooldown` 118 帧）分离展示，无缺失/错误延迟字段；
+>     - `smoke_ros_runtime.py`（OK，`2.761 s`，含 `mock + dynamic_defend_scoring_enabled` 告警）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
 > - **GitHub CI 与本机验证范围边界**：
 >   - `ci.yml`（ROS 2 Humble）：`-DCMAKE_BUILD_TYPE=Release`，**未开** `DIESEL_BUILD_SKILLS`/`DIESEL_BUILD_ROS`，仅构建并运行纯 C++ 核心与轻仿真子集 + `pytest`；
 >   - `skills.yml`（ROS 2 Jazzy）：开启 `-DDIESEL_BUILD_SKILLS=ON`，覆盖核心 + 行为树技能单测（不含外部 `diesel_navigation` 适配器与真实 STEP 地图测试）；
@@ -75,10 +82,19 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 4. **轻量 Python 黑匣子中文复盘脚本（`scripts/analyze_trace.py`）**：
    - 仅使用 Python 标准库（零 ROS 与第三方依赖），解析 JSONL 黑匣子文件并输出全中文复盘报告（时长/周期、技能与 4 通道意图分布、关键战术事件时间轴、传感器分通道最大延迟及**缺失/负值字段显式报错**、分离展示「安全门拦截/降级统计」与「失败恢复退避统计」），并附纯 Python `pytest` 单测。
 
-> **M2.5 验证口径说明（2026-12-07 修订）**：早期 M2.5 仅以 `n=40` 小样本且在旧版无惯性 + `SpinVariable *= 0.50`
-> 仿真下得出的胜率/阵亡结论在 `n=4000` 大样本下发生反转，现已撤除该组失效统计；改为在上述物理惯性与独立预言机修复完成后，
-> 于 Ubuntu `-DCMAKE_BUILD_TYPE=Release` 重新跑 `diesel_battle_sim_cli --compare 4000`（注明 `Release`、命令、样本量与固定种子）
-> 并以大样本诚实记录结果。
+> **M2.5 轻仿真 `Release` 实测数据（2026-12-08 修订）**：早期 `n=40` 小样本及旧版无惯性 + `SpinVariable *= 0.50` 结论已撤除。
+> 在引入有限底盘角加速度（`+12 / -16 rad/s^2`、`8.0 rad/s` 上限）、真实敌车占位 `CostQuery` 与独立安全预言机后，
+> 于 Ubuntu 24.04（`~/foray_build/diesel_m3a`，`-DCMAKE_BUILD_TYPE=Release`，`seed=202700`）实测：
+> - `diesel_battle_sim_cli 20`（6 场景 × 20 局，全场景**独立安全预言机违规=0**）：
+>   `StandardMatch` 胜率 `100.00%` / 控区差 `+483.10` / 控区 `251.45 s` / 单帧 `0.51 μs`（`P99=0.96 μs`）；
+>   `Heavy42mmPressure` 胜率 `35.00%` / 控区差 `-71.60` / 控区 `83.45 s` / 单帧 `0.47 μs`；
+>   `TunnelBlocked` 胜率 `100.00%` / 控区 `234.60 s`；`EndgameSprint` 胜率 `100.00%` / 控区 `14.80 s`；
+>   `FaultInjection` 胜率 `100.00%` / 控区 `237.70 s`；`RespawnWeaknessCycle` 胜率 `100.00%` / 控区 `226.15 s`。
+> - `diesel_battle_sim_cli --compare 4000`（`n=4000`，`seed=202700`，`Release(NDEBUG)`，全组**独立安全预言机违规=0**）：
+>   - 完整 M2.5（动态躲弹+节能滞回）：胜率 `27.65%` | 控制度差 `-70.84` | 控区 `79.06 s` | 阵亡 `1.20` | 单帧 `0.45 μs`（`P99=3.39 μs`）
+>   - 对照 A（关闭动态躲弹，改静态轮换）：胜率 `26.77%` | 控制度差 `-74.32` | 控区 `77.95 s` | 阵亡 `1.20` | 单帧 `0.45 μs`（`P99=3.50 μs`）
+>   - 对照 B（关闭缓冲能量滞回）：胜率 `28.68%` | 控制度差 `-71.54` | 控区 `78.71 s` | 阵亡 `1.15` | 单帧 `0.45 μs`（`P99=3.29 μs`）
+> - 数据解读：在真实角加速度惯性与物理旋转判中下，动态评分在控制度差与控区时长上小幅优于静态轮换（`-70.84 / 79.06 s` vs `-74.32 / 77.95 s`）；`25 J → 32 J` 滞回与关闭滞回接近（控区略高 `79.06 s` vs `78.71 s`、但退避旋转期拉长使胜率略低 `27.65%` vs `28.68%`）。该轻仿真仅作核心状态机回归参考，真实对抗表现以 M3-A STEP 地图与后续 Gazebo / 实车联调为准。
 
 ## M2：中央区动态防守评分、2027 轻量对局仿真、黑匣子与战术包（2026-12-06 冻结，2026-12-07 审阅修订）
 

@@ -11,8 +11,9 @@
 - [x] Commit 3（`e40f3a0`）：`BattleSim` 独立地面真值安全预言机、`TunnelBlocked` 隧道走廊命中与 `tunnel_corridor_ticks`、真实障碍 `CostQuery`、物理底盘陀螺角速度 `spin_omega_rad_s` 模型与 CLI 构建模式/边界标注
 - [x] Commit 4（`d3cf523`）：`trace_logger_test` 补齐磁盘 JSONL 解析离线重放测试；`analyze_trace.py` 拆分安全门/恢复层统计并对缺失/负值延迟显式告警（3/3 Python 单测通过）
 - [x] Commit 5（`ec57bb9`）：补齐 `InvalidWorld`/`StaleWorld`/`LifecycleUnknown` 清零 `eco_save_active` 与 ROS 战术阈值参数启动全量校验
-- [x] Commit 6：同步修正 `README.md`、`decision.md`、`plan.md` 口径（`40 J → 32 J`、撤除失效 `n=40` 与非 Release 耗时结论、明确 CI 与本机范围边界）
-- [ ] 本机 Ubuntu ROS 2 Jazzy 以 `-DCMAKE_BUILD_TYPE=Release` 全量复测（`ctest` 13/13、`pytest` 3/3、`diesel_battle_sim_cli --compare 4000`、`diesel_real_map_demo` + `analyze_trace.py` 与两项 ROS 冒烟）
+- [x] Commit 6（`8e11a84`）：同步修正 `README.md`、`decision.md`、`plan.md` 口径（`40 J → 32 J`、撤除失效 `n=40` 与非 Release 耗时结论、明确 CI 与本机范围边界）
+- [x] Commit 7（`d9fd98a`）：修复新独立安全预言机捕获的 `StateEstimator` 滞后 10 Hz 血量 fail-open 覆写 `Dead` 缺陷并补充回归测试
+- [x] 本机 Ubuntu ROS 2 Jazzy 以 `-DCMAKE_BUILD_TYPE=Release` 全量复测通过（`ctest` 13/13 `5.74 s`、`pytest` 3/3、`diesel_battle_sim_cli 20` 与 `--compare 4000` 全组 0 违规、`diesel_real_map_demo` + `analyze_trace.py` 与两项 ROS 冒烟通过，2026-12-08 SSH 实测）
 
 ## M3-A：真实 RMUL 2027 STEP 地图全链路闭环（2026-12-06 启动）
 
@@ -297,7 +298,7 @@ P3 源码仍在正式共享目录，Ubuntu 使用独立 ~/foray_build/p3 构建�
 
 ## 当前 Agent State
 
-M3A_PR34_DEFECTS_FIXED_PENDING_UBUNTU_RELEASE_RETEST
+M3A_UBUNTU_RELEASE_VALIDATED_13_OF_13
 
 ## Before Snapshot
 
