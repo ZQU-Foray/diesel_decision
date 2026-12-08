@@ -44,7 +44,6 @@ bool near_ally_tunnel(const WorldSnapshot &world, std::uint64_t now_ms,
         config.ally_tunnel_corridor.max_y};
     return padded.contains(canonical.x, canonical.y);
 }
-
 /// 计算 [0, 1] 连续残局控区权重，由剩余时间与控制度差共同平滑调制：
 /// RMUL 2027 中央区至补给区往返约 14 m（~7 s）+ 10% 回满（25%/s 约 3.6 s）
 /// 合计约 10.6 s，故在最后 2 * endgame_time_s（默认 30 s）窗内线性提升权重。
@@ -170,7 +169,8 @@ FirePolicy select_fire_policy(Skill skill, const WorldSnapshot &world,
                               std::uint64_t now_ms,
                               const DecisionConfig &config, bool endgame)
 {
-    // 无已确认敌方目标或停机/虚弱/无弹/断电时一律 fail-closed 停火。
+    // 无已确认敌方目标或停机/虚弱/无弹/断电时一律 fail-closed 停火，
+    // 禁止在无目标时输出 BurstFull 或 Conserve。
     if (skill == Skill::Hold || skill == Skill::RecoverWeakness ||
         world.robot_life_state != RobotLifeState::Alive ||
         !world.enemy_visible || !world.enemy_confirmed || world.ammo <= 0 ||
@@ -274,12 +274,19 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
                 const double hp_deficit =
                     std::clamp(1.0 - world.hp_ratio, 0.0, 1.0);
                 if (config.opening_enabled) {
+                    // 连续效用调制：基础撤退意愿(185) + 血量缺口(0..55) +
+                    // 连续 DPS/42mm 威胁压迫(0..70) -
+                    // 残局控区连续压制(0..180)。残局最后 <=10 s
+                    // 打平时往返补给(~10.6 s)已来不及返场，
+                    // 连续压制使中央区防守自然胜出；领先充足或时间充裕且高 DPS
+                    // 时仍撤退。
                     const double endgame_suppress =
                         central_task_available ? 180.0 * endgame_weight : 0.0;
                     score = std::max(10.0, 185.0 + 55.0 * hp_deficit +
                                                35.0 * threat_pressure -
                                                endgame_suppress);
                 } else if (state.retreat_active) {
+                    // 原型模式（opening_enabled=false）撤退滞回锁存严格优先。
                     const double floor_score =
                         static_cast<double>(
                             config.pursue_score > 0 ? config.pursue_score : 0) +
@@ -328,6 +335,10 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
                     reason = endgame ? DecisionReason::EndgameHoldCentral
                                      : DecisionReason::CentralZoneDefending;
                 } else {
+                    // 0x0101 单通道断流但 10 Hz
+                    // 主状态与导航正常：无论归属如何，
+                    // 保守驻守中央区开小陀螺（禁用 ShortPursue）均优于原地 Hold
+                    // 停机。
                     score = 100.0 + 120.0 * endgame_weight;
                     reason = DecisionReason::CentralZoneUnobserved;
                 }

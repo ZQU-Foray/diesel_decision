@@ -110,7 +110,7 @@ void test_gate_rejects_bypass_and_clamps_channels()
             "safety gate must reject unconfirmed target even with forged mask");
 
     // 隧道走廊中伪造小陀螺必须被安全门钳位为 AlignStraight；
-    // 无已确认敌方目标时，伪造的 BurstFull 必须被 L5-c 钳位为 HoldFire。
+    // 同时无已确认敌方目标时，伪造的 BurstFull 必须被 L5-c 钳位为 HoldFire。
     world.derived.in_tunnel_corridor = true;
     Decision spin_in_tunnel{Skill::Patrol, DecisionReason::DefaultPatrol,
                             ChassisMode::SpinVariable, AimPolicy::Scan360,
@@ -122,6 +122,8 @@ void test_gate_rejects_bypass_and_clamps_channels()
             "safety gate must clamp SpinVariable in tunnel and HoldFire "
             "without confirmed enemy");
 
+    // 确认敌方目标且热量安全时，L5-c 正常放行
+    // BurstFull；无确认目标（仅可见）仍钳位 HoldFire。
     world.derived.in_tunnel_corridor = false;
     world.enemy_visible = true;
     world.enemy_confirmed = false;
@@ -245,7 +247,8 @@ void test_2027_dynamic_utility_and_short_pursue()
             "target in enemy supply forbidden zone must not trigger pursue");
 
     // 5. 残局最后 10 s 血量降到 20% 但控制度胶着 -> 拼死守中央区不逃跑；
-    // 无已确认目标时必须 HoldFire，确认目标后放行 BurstFull。
+    // 无已确认目标时（即使有冷却增益/残局）仍必须 HoldFire，确认敌车后放行
+    // BurstFull。
     w.enemy_visible = false;
     w.enemy_confirmed = false;
     w.derived.has_tunnel_cooling_buff = true;
@@ -303,7 +306,8 @@ void test_2027_dynamic_utility_and_short_pursue()
                 threat_retreat.chassis_mode == ChassisMode::SpinVariable,
             "42mm heavy hit at 50% HP must trigger early HighThreatRetreat");
 
-    // 7. 连续撤退效用三维度调制验证（剩余时间、控制度差、连续受击 DPS）。
+    // 7. 连续撤退效用三维度调制验证（剩余时间、控制度差、连续受击 DPS）：
+    // (a) 剩余 10 s 血量 20%，但控制度大幅领先 +100 -> 平滑恢复撤退保命。
     w.derived.heavy_hit_recent = false;
     w.derived.under_fire = false;
     w.derived.recent_dps = 0.0;
@@ -316,6 +320,7 @@ void test_2027_dynamic_utility_and_short_pursue()
     require(run_decision(w, 10100, lead_state, config).skill == Skill::Retreat,
             "comfortable +100 control lead in endgame must allow retreat");
 
+    // (b) 剩余 24 s（> 约 10.6 s 往返补给耗时）且打平 -> 仍优先撤退回满返场。
     w.metrics.stage_remain_time_s = 24;
     w.metrics.ally_control_degree = 120;
     w.metrics.enemy_control_degree = 120;
@@ -326,6 +331,8 @@ void test_2027_dynamic_utility_and_short_pursue()
                 Skill::Retreat,
             "24s remaining with time to heal and return must still retreat");
 
+    // (c) 剩余 18 s 打平血量 28%：无受击 DPS 时留圈防守，高连续 DPS (160 HP/s)
+    // 抬高撤退效用转为撤退。
     w.metrics.stage_remain_time_s = 18;
     w.hp_ratio = 0.28;
     w.derived.recent_dps = 0.0;
@@ -342,6 +349,8 @@ void test_2027_dynamic_utility_and_short_pursue()
             "18s tied under 160 HP/s continuous DPS must shift utility to "
             "Retreat");
 
+    // (d) 剩余 10 s 打平极低血 (10%)：往返补给(~10.6
+    // s)来不及返场，继续死守中央区。
     w.metrics.stage_remain_time_s = 10;
     w.hp_ratio = 0.10;
     w.derived.recent_dps = 0.0;

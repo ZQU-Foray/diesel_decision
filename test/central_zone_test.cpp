@@ -55,7 +55,9 @@ void policy_and_safety()
     w = world(10, false);
     check(run_decision(w, 10, state, config).skill == Skill::RecaptureCentral,
           "lost control must cause recapture without tunnel route");
-    // 1 Hz 0x0101 单通道缺失或超时：不再原地 Hold 变砖，而是降级为保圈防守。
+    // 1 Hz 0x0101 单通道缺失或超时：不再原地 Hold 变砖，而是降级为保圈防守
+    // （SpinVariable + 禁用 ShortPursue + 保留 CentralZoneUnobserved
+    // 诊断原因）。
     w = world(20, false);
     w.central_zone.valid = false;
     w.target_goal = NavigationGoal{"map", 6.5, 4.0, 0.0};
@@ -66,7 +68,7 @@ void policy_and_safety()
               missing.chassis_mode == ChassisMode::SpinVariable,
           "missing 0x0101 must degrade to central defense instead of Hold");
 
-    // 28 s（561 帧 @ 20 Hz）0x0101 断流：全程 0 帧 Hold，恢复后立刻自愈。
+    // 复现 28 s（561 帧 @ 20 Hz）0x0101 断流：全程 0 帧 Hold，恢复后立刻自愈。
     int hold_frames = 0;
     for (std::uint64_t t = 1000; t <= 29000; t += 50) {
         auto drop = world(t, true);
@@ -86,11 +88,13 @@ void policy_and_safety()
         }
     }
     check(hold_frames == 0, "28s 0x0101 dropout must produce zero Hold frames");
+    // 0x0101 恢复后立即按新控制归属无缝切回正常回占/防守。
     w = world(29050, false);
     check(run_decision(w, 29050, state, config).skill ==
               Skill::RecaptureCentral,
           "resumed 0x0101 with lost control must immediately recapture");
 
+    // 数据损坏（进度越界 > 5 或未来时间戳）仍必须 fail-closed 停机。
     w = world(29100, true);
     w.central_zone.ally_progress = 6;
     check(run_decision(w, 29100, state, config).skill == Skill::Hold,
@@ -147,6 +151,7 @@ void trees(const std::string &xml)
     check(executor.tick(defend, world(10, true), 10).phase ==
               ExecutionPhase::Running,
           "defense must remain active after navigation succeeds");
+    // 0x0101 单通道超时期间，SkillExecutor 的降级驻守必须保持 Running 不崩溃。
     auto stale_w = world(4000, true);
     stale_w.central_zone.timestamp_ms = 10;
     const Decision degraded_defend{Skill::DefendCentral,
