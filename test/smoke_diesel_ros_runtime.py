@@ -25,7 +25,7 @@ def main():
     candidates = [
         Path(env_nav) if env_nav else None,
         Path("/mnt/hgfs/ZQU-Foray/diesel_navigation"),
-        Path("/mnt/hgfs/ZQU-Foray/foray_navigation_dev"),
+        Path(__file__).resolve().parents[2] / "diesel_navigation",
     ]
     nav_root = next((p for p in candidates if p and p.is_dir()), None)
     if nav_root is None:
