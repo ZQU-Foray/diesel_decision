@@ -1,6 +1,7 @@
 """在 Ubuntu 安装并 source 本仓后运行：验证实际 ROS 话题链路与 4 通道意图。"""
 
 import os
+import signal
 import subprocess
 import time
 import unittest
@@ -25,7 +26,8 @@ class RosRuntimeSmokeTest(unittest.TestCase):
             PrototypeDecision, "/decision/prototype_status", received.append, 10
         )
         process = subprocess.Popen(
-            ["ros2", "run", "diesel_decision", "diesel_decision_node"]
+            ["ros2", "run", "diesel_decision", "diesel_decision_node"],
+            start_new_session=True,
         )
 
         def wait_for(predicate, mode=None):
@@ -70,24 +72,30 @@ class RosRuntimeSmokeTest(unittest.TestCase):
             wait_for(lambda item: item.effective_skill == "Hold")
             wait_for(lambda item: item.skill == "Patrol", "patrol")
             wait_for(
-                lambda item: item.skill == "Pursue"
-                and item.effective_skill == "Pursue"
-                and item.chassis_mode == "SpinVariable",
+                lambda item: (
+                    item.skill == "Pursue"
+                    and item.effective_skill == "Pursue"
+                    and item.chassis_mode == "SpinVariable"
+                ),
                 "pursue",
             )
             wait_for(lambda item: item.skill == "Retreat", "retreat")
             wait_for(lambda item: item.skill == "Patrol", "recovered")
             wait_for(
-                lambda item: item.skill == "RecoverWeakness"
-                and item.fire_policy == "HoldFire"
-                and item.aim_policy == "None",
+                lambda item: (
+                    item.skill == "RecoverWeakness"
+                    and item.fire_policy == "HoldFire"
+                    and item.aim_policy == "None"
+                ),
                 "weak",
             )
             wait_for(lambda item: item.skill == "Patrol", "recovered")
             wait_for(
-                lambda item: item.reason == "EmergencyStop"
-                and item.chassis_mode == "Stop"
-                and item.fire_policy == "HoldFire",
+                lambda item: (
+                    item.reason == "EmergencyStop"
+                    and item.chassis_mode == "Stop"
+                    and item.fire_policy == "HoldFire"
+                ),
                 "stop",
             )
             wait_for(lambda item: item.skill == "Patrol", "recovered")
@@ -97,11 +105,17 @@ class RosRuntimeSmokeTest(unittest.TestCase):
             # 停止发布，接收年龄看门狗也必须生效。
             wait_for(lambda item: item.effective_skill == "Hold")
         finally:
-            process.terminate()
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                process.kill()
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 process.wait(timeout=5)
             node.destroy_subscription(subscription)
             node.destroy_node()

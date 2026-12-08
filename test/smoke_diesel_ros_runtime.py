@@ -2,6 +2,7 @@
 """Ubuntu ROS 安装环境中验证导航适配器的模拟话题闭环。"""
 
 import os
+import signal
 import subprocess
 import tempfile
 import time
@@ -80,7 +81,12 @@ def main():
         f"nav_regions_file:={files[2]}",
     ]
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
-        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(
+            command,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
         stopped = False
         stop_status_seen = False
         motion_seen = False
@@ -149,11 +155,17 @@ def main():
             print(log.read()[-5000:])
             raise
         finally:
-            process.terminate()
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                process.kill()
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 process.wait(timeout=5)
             node.destroy_node()
             rclpy.shutdown()

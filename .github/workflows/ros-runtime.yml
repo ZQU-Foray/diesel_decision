@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon build --base-paths . --build-base /tmp/diesel-m1/build --install-base /tmp/diesel-m1/install --cmake-args -DDIESEL_BUILD_ROS=ON
+          colcon build --base-paths . --build-base /tmp/diesel-m1/build --install-base /tmp/diesel-m1/install --cmake-args -DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON
           source /tmp/diesel-m1/install/setup.bash
           colcon test --build-base /tmp/diesel-m1/build --event-handlers console_direct+
           colcon test-result --test-result-base /tmp/diesel-m1/build --verbose
