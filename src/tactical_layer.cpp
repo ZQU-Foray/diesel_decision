@@ -44,6 +44,7 @@ bool near_ally_tunnel(const WorldSnapshot &world, std::uint64_t now_ms,
         config.ally_tunnel_corridor.max_y};
     return padded.contains(canonical.x, canonical.y);
 }
+
 /// 计算 [0, 1] 连续残局控区权重，由剩余时间与控制度差共同平滑调制：
 /// RMUL 2027 中央区至补给区往返约 14 m（~7 s）+ 10% 回满（25%/s 约 3.6 s）
 /// 合计约 10.6 s，故在最后 2 * endgame_time_s（默认 30 s）窗内线性提升权重。

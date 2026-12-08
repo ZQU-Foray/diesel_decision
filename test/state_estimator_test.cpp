@@ -132,19 +132,19 @@ void test_explicit_dead_stays_fail_closed_against_lagged_hp()
     require(w.robot_life_state == RobotLifeState::Alive,
             "initial frame must be Alive");
 
-    // 显式状态先报 Dead（0.0 HP），但 10 Hz 0x0201 仍滞后携带 50 ms 前的非零 HP：
-    // 不得被滞后硬件血量覆写成 Alive。
+    // 显式状态先报 Dead（0.0 HP），但 10 Hz 0x0201 仍滞后携带 50 ms 前的非零
+    // HP： 不得被滞后硬件血量覆写成 Alive。
     w = base_world(2050);
     w.robot_life_state = RobotLifeState::Dead;
     w.hp_ratio = 0.0;
     w.hardware.status_timestamp_ms = 2000;
     w.hardware.current_hp = 30;
     estimator.update(w, 2050, config);
-    require(w.robot_life_state == RobotLifeState::Dead &&
-                near(w.hp_ratio, 0.0),
+    require(w.robot_life_state == RobotLifeState::Dead && near(w.hp_ratio, 0.0),
             "explicit Dead must not be resurrected by lagged 10 Hz HP");
 
-    // 随后 0x0201 同步到 0 HP，保持 Dead；读条复活 80 HP 锁枪进入 Weak + 30s 无敌。
+    // 随后 0x0201 同步到 0 HP，保持 Dead；读条复活 80 HP 锁枪进入 Weak + 30s
+    // 无敌。
     w = base_world(2100);
     w.robot_life_state = RobotLifeState::Dead;
     w.hp_ratio = 0.0;

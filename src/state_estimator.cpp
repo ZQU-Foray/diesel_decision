@@ -175,7 +175,8 @@ void StateEstimator::update_lifecycle(WorldSnapshot &world,
                                  static_cast<double>(hw.max_hp);
             }
             if (seen_dead_) {
-                // 赛规 §3.3.2.2：战亡读条结束后血量恢复至 20% 并进入虚弱+30s无敌。
+                // 赛规 §3.3.2.2：战亡读条结束后血量恢复至 20%
+                // 并进入虚弱+30s无敌。
                 seen_dead_ = false;
                 weakness_latched_ = true;
                 weakness_started_ms_ = now_ms;
