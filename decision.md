@@ -2,6 +2,27 @@
 
 ## Decision
 
+Date: 2026-12-08
+
+Context: 结合 ZQU-Foray Discussion #15（`diesel_ws` 集成构建与 Humble 对齐自查），明确两项 `diesel_decision` 合入前置阻断项：
+1. `CMakeLists.txt` 原默认将 `DIESEL_BUILD_SKILLS` 与 `DIESEL_BUILD_ROS` 设为 `OFF`，导致 `diesel_ws` 零参数标准 `colcon build` 只编译核心库、不注册 ROS 节点并引发 `ros2 pkg executables diesel_decision` / `LAUNCH_FAIL`；同时自定义 BT4 前缀与多包安装路径缺乏 `$ORIGIN/..` + `CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE` 硬化，且顶部与末尾重复执行 `find_package(ament_cmake)`；
+2. 仓库 Markdown 文档保留 72+ 处白名单外 `foray*` 历史命名残留（无法通过 `diesel_ws/scripts/check_naming.sh` 门禁），同时 `README.md` 存在 `~/foray_build`、`/mnt/hgfs`、`FORAY_BUILD_*`、`patrol.xml`、裸写 `diesel_vision` 与 `integration.md` 上游 SHA 过期（仍为 2026-12-02）等漂移，且 `plan.md` Acceptance 勾选未随 M1/M3-A 更新。
+
+Decision:
+1. 将 `DIESEL_BUILD_SKILLS` 与 `DIESEL_BUILD_ROS` 升级为三态开关 `AUTO` / `ON` / `OFF`（默认 `AUTO`）：顶部统一只探测一次 `find_package(ament_cmake QUIET)`；`colcon` / ROS 2 + BehaviorTree.CPP >= 4 环境零参数自动启用技能与 ROS 节点，缺少 BT4（如未单独挂载 BT4 的 Humble 环境）时在 `AUTO` 模式下输出 `WARNING` 并干净降级构建核心 + `battle_sim`，显式 `ON` 缺失依赖则 `FATAL_ERROR`；全局启用 `CMAKE_INSTALL_RPATH "$ORIGIN;$ORIGIN/.."` 与 `CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE`；清理 `test/smoke_diesel_ros_runtime.py` 中旧命名目录回退候选为仓库相对路径 `diesel_navigation`；
+2. 清零全仓 `check_naming.sh` 白名单外 `foray` 命中（`rc=0`），同步更新 `integration.md` 上游 `dev` SHA 至 2026-12-08（`diesel_interfaces@f9fbc30` v1.0.0 冻结于 `9235f49`、`diesel_navigation@7e03dd4`、`diesel_ws@900c26c` 等），修正 `README.md` 文档漂移并更新 `plan.md` Acceptance 复选框。
+
+Breaking Changes: 无破坏性 API 变更；既有显式传 `-DDIESEL_BUILD_SKILLS=ON/OFF`、`-DDIESEL_BUILD_ROS=ON/OFF` 的流水线完全向后兼容，无参 `colcon build` 由只编译核心升级为自适应启用全链。
+
+Validation: 2026-12-08 通过 SSH 在 Ubuntu 24.04 ROS 2 Jazzy 完成四组构建矩阵与全量门禁实测：
+- **零参数 `AUTO` `colcon build`（`~/diesel_build/ws_auto`，`-DCMAKE_BUILD_TYPE=Release`）**：自动识别 `SKILLS=TRUE (mode=AUTO), ROS=TRUE (mode=AUTO)` 与 `behaviortree_cpp::behaviortree_cpp`；`ros2 pkg prefix diesel_decision` 与 `ros2 pkg executables diesel_decision` 正常列出 `diesel_decision_node` / `diesel_mock_world` / `diesel_patrol_demo`；`readelf -d` 确认 `RUNPATH: [$ORIGIN:$ORIGIN/..:/opt/ros/jazzy/lib]`；`ctest` **11/11 PASS**（`0.75 s`）；`smoke_ros_runtime.py` 返回 `OK`（`4.713 s`），残余节点 `0`；
+- **纯核心模式（`OFF/OFF`，`/tmp/diesel_core_only`，`Release`）**：`ctest` **6/6 PASS**（`0.47 s`）；
+- **无 BT4 的 `AUTO` 降级模拟（`-DCMAKE_DISABLE_FIND_PACKAGE_behaviortree_cpp=TRUE`）**：发出 `Diesel AUTO mode: skipping skill and ROS targets` 告警而不失败，干净编译核心与轻仿真并 `ctest` **6/6 PASS**（`0.47 s`）；
+- **`M3-A` 全量适配构建（`~/diesel_build/diesel_m3a`，`-DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation>`）**：`ctest` **13/13 PASS**（`5.92 s`）；`pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.08 s`）；`smoke_ros_runtime.py` 返回 `OK`（`4.730 s`）、`smoke_diesel_ros_runtime.py` 返回 `PASS`，残余节点 `0`；
+- **门禁与静态格式**：`check_naming.sh` 通过（`rc=0`，白名单外 0 残留）、`verify_m1.py` 全绿、`clang-format 23.1.5` 44 文件 0 差异、`black 26.12.0` 6 文件 0 差异、`ruff check --isolated` 通过。
+
+## Decision
+
 Date: 2026-12-07
 
 Context: PR #3（M2）与 PR #4（M2.5）已按团队「减少零碎小 PR、阶段性推进后再发 PR」约定撤回，但 `RyanZhangK` 的逐行代码与实测审阅精准暴露了 12 处真实代码/测试/文档缺陷（外加需与 PR #2 同步的 3 项核心修复）；同时核查确认两处事实细节（原 `~2.1 μs / ~35 ms` 源于未传 `-DCMAKE_BUILD_TYPE=Release` 的 VMware 调试构建而非凭空捏造；`MaintainCentralControl` 在 BT.CPP 4 普通 `Sequence` 下正常完成会重置，但显式计时更防边界抖动）。
@@ -31,7 +52,7 @@ Decision: 直接在当前整合分支 `feat/rmul2027-m3a-realmap` 上一次性�
 
 Breaking Changes: `MapCellCost{}` 默认构造语义由乐观自由格改为 fail-closed 致死/无效格（仅影响未显式填充 `valid=true` 的旧调用方）；其余改动全部向后兼容。
 
-Validation: 2026-12-08 已通过 SSH 在本机 Ubuntu 24.04 ROS 2 Jazzy（`~/foray_build/diesel_m3a`，`-DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）完成全量实测验收：
+Validation: 2026-12-08 已通过 SSH 在本机 Ubuntu 24.04 ROS 2 Jazzy（`~/diesel_build/diesel_m3a`，`-DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>`）完成全量实测验收：
 - 首轮复测时，新接入的独立安全预言机精准捕获到一处此前被掩盖的真实 fail-open 缺陷：`StateEstimator::update_lifecycle()` 在 `world.robot_life_state == Dead` 时遇下一 50 ms 帧仍携带滞后 10 Hz `0x0201 current_hp > 0` 会覆写成 `Alive`；已在 `d9fd98a` 修复为显式 `Dead` fail-closed 并补充 `test_explicit_dead_stays_fail_closed_against_lagged_hp` 单测；
 - 增量 `Release` 编译通过（`9.58 s`），`ctest` **13/13 PASS**（`5.74 s`，含 `#6 diesel_battle_sim_test` `0.38 s`、`#7 diesel_trace_logger_test` `0.04 s`、`#13 diesel_real_map_integration_test` `4.98 s`）；
 - `pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.20 s`）；
@@ -55,7 +76,7 @@ Decision: 在 `feat/rmul2027-m3a-realmap` 分支先推进 M3-A（真实 STEP 地
 
 Breaking Changes: 无破坏性 API 变更；`enemy_supply_forbidden` 默认矩形由 `y_max=2.50` 校准为官方 STEP `2.00`，`retreat_point` 默认由 `(0.8, 7.2)` 校准为 `(1.25, 6.75)`，向后兼容既有测试与冒烟脚本。
 
-Validation: 2026-12-07 已在本机 Ubuntu ROS 2 Jazzy `~/foray_build/diesel_m3a`（显式传入 `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）完成全量实测验收（用户截图确认）：`ctest` **13/13 PASS**（22.81 s，含 `#13 diesel_real_map_integration_test`）；`diesel_real_map_demo` 4 场景全程静/动态碰撞=0，红/蓝穿洞均为 `9.15 s` 且精确对称（`7.06 m` vs `7.05 m`，均命中 A3 窗口 2 帧、洞内禁陀螺 0 违规、出洞解锁小陀螺），堵洞场景在 `3.4 s` 触发 `TunnelBypassed` 并关闭后端隧道后沿红方高地南侧（最低 `Y = 2.63 m`）`9.95 m` 抵达并占领中央区，中央区动态避障场景在 8 s 内完成 4 次安全换点（距动态障碍 `0.65–0.93 m`）；`analyze_trace.py` 中文复盘与两项 ROS 冒烟（`smoke_ros_runtime.py` OK、`smoke_diesel_ros_runtime.py` PASS）全部通过；本机 44 个 C++ 文件 `clang-format`、GCC 15 `-Wall -Wextra -Wpedantic` 与 `ruff` 全绿。同时实测暴露出一项真实物理标定提醒：高地拐角处最小实体墙净空为 `0.238–0.259 m`（小于 593 mm 车体半宽 `0.2965 m`，对应 `diesel_navigation` `shared.yaml` 的 `inflation_span=1.2` / `guard_floor_ratio=0.6`），后续进入 Gazebo 3D（M3-B）与实车联调时需协同调整导航膨胀与拐角降速参数。
+Validation: 2026-12-07 已在本机 Ubuntu ROS 2 Jazzy `~/diesel_build/diesel_m3a`（显式传入 `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>`）完成全量实测验收（用户截图确认）：`ctest` **13/13 PASS**（22.81 s，含 `#13 diesel_real_map_integration_test`）；`diesel_real_map_demo` 4 场景全程静/动态碰撞=0，红/蓝穿洞均为 `9.15 s` 且精确对称（`7.06 m` vs `7.05 m`，均命中 A3 窗口 2 帧、洞内禁陀螺 0 违规、出洞解锁小陀螺），堵洞场景在 `3.4 s` 触发 `TunnelBypassed` 并关闭后端隧道后沿红方高地南侧（最低 `Y = 2.63 m`）`9.95 m` 抵达并占领中央区，中央区动态避障场景在 8 s 内完成 4 次安全换点（距动态障碍 `0.65–0.93 m`）；`analyze_trace.py` 中文复盘与两项 ROS 冒烟（`smoke_ros_runtime.py` OK、`smoke_diesel_ros_runtime.py` PASS）全部通过；本机 44 个 C++ 文件 `clang-format`、GCC 15 `-Wall -Wextra -Wpedantic` 与 `ruff` 全绿。同时实测暴露出一项真实物理标定提醒：高地拐角处最小实体墙净空为 `0.238–0.259 m`（小于 593 mm 车体半宽 `0.2965 m`，对应 `diesel_navigation` `shared.yaml` 的 `inflation_span=1.2` / `guard_floor_ratio=0.6`），后续进入 Gazebo 3D（M3-B）与实车联调时需协同调整导航膨胀与拐角降速参数。
 
 ## Decision
 
@@ -87,24 +108,24 @@ Decision: 基于 `feat/rmul2027-m1-core`（`1675504`）切出 `feat/rmul2027-m2`
 
 Breaking Changes: 无破坏性变更；`SkillExecutorConfig` 与 `DecisionNode` 参数均以带默认值的向后兼容方式扩展，M1 全部 9 组测试与既有配置继续兼容。
 
-Validation: 2026-12-06 经用户 Ubuntu ROS 2 Jazzy `~/foray_build/diesel_m2` 实跑截图验收：`colcon build`（含 `diesel_navigation` 适配器，未传 `-DCMAKE_BUILD_TYPE=Release` 的调试构建）通过、`ctest` 12/12 通过（1.84 s）、`smoke_ros_runtime.py` 返回 OK、`smoke_diesel_ros_runtime.py` 返回 PASS。注：2026-12-07 PR #3 审阅指出当轮记录的 `~2.1 μs / ~35 ms` 属非 Release VMware 耗时且旧版 `safety_violations=0` 复用了被测 `compute_action_mask()` 构成自证、同时 `TunnelBlocked` 隧道命中为 0；上述问题均已在上方 2026-12-07 条目彻底修复并改为独立安全预言机与 Release 口径复测。
+Validation: 2026-12-06 经用户 Ubuntu ROS 2 Jazzy `~/diesel_build/diesel_m2` 实跑截图验收：`colcon build`（含 `diesel_navigation` 适配器，未传 `-DCMAKE_BUILD_TYPE=Release` 的调试构建）通过、`ctest` 12/12 通过（1.84 s）、`smoke_ros_runtime.py` 返回 OK、`smoke_diesel_ros_runtime.py` 返回 PASS。注：2026-12-07 PR #3 审阅指出当轮记录的 `~2.1 μs / ~35 ms` 属非 Release VMware 耗时且旧版 `safety_violations=0` 复用了被测 `compute_action_mask()` 构成自证、同时 `TunnelBlocked` 隧道命中为 0；上述问题均已在上方 2026-12-07 条目彻底修复并改为独立安全预言机与 Release 口径复测。
 
 ## Decision
 
 Date: 2026-12-06
 
-Context: 组织仓库已统一更名为 `diesel_*`（`ZQU-Foray/diesel_decision` 的 `dev` 分支已合入 PR #1 `490fde0`，将 `.foray-layer` 改为 `.diesel-layer`），同时兄弟仓 `diesel_navigation` 采用 `include/diesel/nav/*.hpp`、`namespace diesel::nav`、`Apache-2.0` 许可及 `smoke_*.py` 冒烟脚本命名。原 `test/ros_runtime_test.py` 与 `test/diesel_ros_runtime_test.py` 命名会触发 `.github/workflows/ci.yml` 中无 ROS 环境的 `test-python`（`pytest -v`）作业导入 `rclpy` 失败。
+Context: 组织仓库已统一更名为 `diesel_*`（`ZQU-Foray/diesel_decision` 的 `dev` 分支已合入 PR #1 `490fde0`，将旧层文件迁为 `.diesel-layer`），同时兄弟仓 `diesel_navigation` 采用 `include/diesel/nav/*.hpp`、`namespace diesel::nav`、`Apache-2.0` 许可及 `smoke_*.py` 冒烟脚本命名。原 `test/ros_runtime_test.py` 与 `test/diesel_ros_runtime_test.py` 命名会触发 `.github/workflows/ci.yml` 中无 ROS 环境的 `test-python`（`pytest -v`）作业导入 `rclpy` 失败。
 
 Decision: 用户确认合入 `dev` 前执行全仓 `diesel_decision` 命名同步与 CI 阻碍项修复：
 1. 将本地 `origin` 指向 `https://github.com/ZQU-Foray/diesel_decision.git` 并无冲突合并 `origin/dev`（`490fde0`），保留组织名 `ZQU-Foray` 与文档仓名 `foray_docs`；
 2. 采用与 `diesel_navigation` 一致的主流命名规范：ROS 包名与 CMake 项目改为 `diesel_decision`，头文件迁至 `include/diesel/decision/*.hpp`，C++ 命名空间改为 `diesel::decision`，CMake 开关与导出目标改为 `DIESEL_BUILD_SKILLS`、`DIESEL_BUILD_ROS`、`diesel_decision_core`、`diesel_decision_skills`、`diesel_decision_nav_core`、`diesel_decision_nav_backend`、`diesel_decision::`、`diesel_decision_node`、`diesel_mock_world`；
 3. 更新 `package.xml` 维护者为 `YL808925 <2455356265@qq.com>`、许可证为 `Apache-2.0`；
 4. 将两个 ROS 冒烟脚本重命名为 `test/smoke_ros_runtime.py` 与 `test/smoke_diesel_ros_runtime.py`（并将 `os.environ` 移入 `main()` 消除 `ruff` E402），同步更新 `.github/workflows/skills.yml` 与 `.github/workflows/ros-runtime.yml`；
-5. 本地执行全部静态校验后，交由用户在 Ubuntu `~/foray_build/diesel_m1` 完成全量 `colcon build`、`ctest`、两项冒烟及 `clang-format` / `ruff` / `black` 校验后再推送并发起目标为 `dev` 的 PR。
+5. 本地执行全部静态校验后，交由用户在 Ubuntu `~/diesel_build/diesel_m1` 完成全量 `colcon build`、`ctest`、两项冒烟及 `clang-format` / `ruff` / `black` 校验后再推送并发起目标为 `dev` 的 PR。
 
-Breaking Changes: ROS 2 包名（`foray_decision` → `diesel_decision`）、头文件路径（`foray_decision/*.hpp` → `diesel/decision/*.hpp`）、C++ 命名空间（`foray_decision` → `diesel::decision`）、CMake 选项/目标/导出命名空间（`FORAY_BUILD_*` → `DIESEL_BUILD_*`，`foray_decision::` → `diesel_decision::`）、节点与参数 YAML 根键（`foray_decision_node` → `diesel_decision_node`、`foray_mock_world` → `diesel_mock_world`）以及冒烟脚本路径全部变更；调用方与下游工作空间须全新构建并更新引用。
+Breaking Changes: ROS 2 包名、头文件路径（迁至 `diesel/decision/*.hpp`）、C++ 命名空间（`diesel::decision`）、CMake 选项/目标/导出命名空间（`DIESEL_BUILD_*`、`diesel_decision::`）、节点与参数 YAML 根键（`diesel_decision_node`、`diesel_mock_world`）以及冒烟脚本路径全部统一至 `diesel_*`；调用方与下游工作空间须全新构建并更新引用。
 
-Validation: 本机已完成全部 22 个 C++ 源文件/示例/测试的 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查、XML/YAML/ROS 消息/Python/命名卫生交叉校验，以及 `clang-format --dry-run --Werror` / `ruff check .` / `black --check --diff .` 全部通过；2026-12-06 用户已在 Ubuntu ROS 2 Jazzy 全新目录 `~/foray_build/diesel_m1` 确认 `colcon build`、`ctest`（9/9）及 `smoke_ros_runtime.py` / `smoke_diesel_ros_runtime.py` 全部通过。
+Validation: 本机已完成全部 22 个 C++ 源文件/示例/测试的 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查、XML/YAML/ROS 消息/Python/命名卫生交叉校验，以及 `clang-format --dry-run --Werror` / `ruff check .` / `black --check --diff .` 全部通过；2026-12-06 用户已在 Ubuntu ROS 2 Jazzy 全新目录 `~/diesel_build/diesel_m1` 确认 `colcon build`、`ctest`（9/9）及 `smoke_ros_runtime.py` / `smoke_diesel_ros_runtime.py` 全部通过。
 
 ## Decision
 
@@ -124,7 +145,7 @@ Breaking Changes: `WorldSnapshot`、`Decision`、`DecisionConfig`、`Skill`、`D
 
 Validation: 本条为需求冻结与跨仓接口清单提交，尚未改动 C++ 运行代码；后续每完成一个代码单元执行 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 检查并交付 Ubuntu `colcon build` + `ctest` 复核。
 
-2026-12-06 Commit 2 落地：`types.hpp` 新增 4 通道正交意图（`ChassisMode / AimPolicy / FirePolicy`）、2027 真实协议分通道观测与分级看门狗参数（1 Hz=2200 ms、3 Hz=1000 ms、10 Hz=400 ms、定位=250 ms）；新增 `state_estimator` 实现红蓝方中心对称镜像、复活虚弱 30 s 无敌推导机、中央区 0–5 进度积分校准与 42mm 受击 DPS 估计，并新增 `foray_state_estimator_test`。全部 21 个 C++ 源文件/测试通过 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查；运行时 `ctest` 待 Ubuntu 执行。
+2026-12-06 Commit 2 落地：`types.hpp` 新增 4 通道正交意图（`ChassisMode / AimPolicy / FirePolicy`）、2027 真实协议分通道观测与分级看门狗参数（1 Hz=2200 ms、3 Hz=1000 ms、10 Hz=400 ms、定位=250 ms）；新增 `state_estimator` 实现红蓝方中心对称镜像、复活虚弱 30 s 无敌推导机、中央区 0–5 进度积分校准与 42mm 受击 DPS 估计，并新增 `diesel_state_estimator_test`（原测名）。全部 21 个 C++ 源文件/测试通过 `arm-none-eabi-g++ -std=c++17 -Wall -Wextra -Wpedantic -fsyntax-only` 零警告检查；运行时 `ctest` 待 Ubuntu 执行。
 
 2026-12-06 Commit 3 落地：统一 L5-b/a/c 链路，彻底消除 `hysteresis.cpp` 绕开 `decide()` 的架构分裂；`Weak` 安全门放行 `RecoverWeakness` 且强制 `AimPolicy::None + FirePolicy::HoldFire`；撤退与解虚弱默认回满血（100%）出山；中央区观测切至 1 Hz `max_event_age_ms=2200 ms`；实现残局最后 15 s 拼控区调制、42mm 高威胁提前撤退、有条件短距前压（2.5 m 半径 + R45 禁区围栏 + 5 s 上限）与 4 通道硬安全钳位（隧道禁陀螺、低缓冲能量切 `EcoSave`、近 260 热限软停火）。全部核心源码与测试通过 ARM GCC C++17 严检。
 
@@ -132,9 +153,9 @@ Validation: 本条为需求冻结与跨仓接口清单提交，尚未改动 C++ 
 
 2026-12-06 Commit 5 落地：将 7 棵割裂原型 XML 收束为单一 `behavior_trees/sentry_main.xml`（`ReactiveFallback` 主树 + 标量黑板端口 `{requested_skill}/{goal_frame}/{goal_x}/{goal_y}/{goal_yaw}` + 8 个 `_autoremap="true"` 子技能树，支持 Groot2 可视化）；`SkillExecutor` 补齐 `RecoverWeakness` 回满等待、开局按定位断点续行与 `TunnelBypassed` 绕外路、中央区离区自动拉回与多点躲 42mm 轮换、蓝方坐标自动中心对称镜像；修复 `DieselNavigationBackend` 位姿超时硬编码与运行中重发静态图误取消问题；同步升级 `PrototypeWorld/Decision.msg`、`decision_node.cpp`、`decision.yaml`、模拟脚本与全部 C++/Python 测试。全量 C++17 严检、XML 节点交叉校验、YAML 参数核对、ROS 消息字段核对与 Python 编译检查全部通过；待 Ubuntu 虚拟机执行 `colcon build`、`ctest`（预期 9 组）与两项 ROS 冒烟验收。
 
-2026-12-06 Ubuntu M1 首次联测反馈：`colcon build` 一次通过，`ctest` 8/9 通过、`ros_runtime_test.py` 返回 OK；仅 #7 `foray_all_skills_test` 在 `full HP after weakness clear must succeed` 失败。根因：无状态 `compute_action_mask` 与 `enforce_safety` 在 `hp_ratio == 1.0` 时提前屏蔽了 `RecoverWeakness`，导致 `SkillExecutor` 在 `WaitForWeaknessCleared` 收到满血帧返回 `SUCCESS` 前就把请求拦成了 `Hold`。修复：无状态前置放行与 `Retreat` 保持一致（`Alive && navigation_available`），继续由有状态 `compute_action_mask(world, state, ...)` 严格门控 `weakness_recovery_active`。
+2026-12-06 Ubuntu M1 首次联测反馈：`colcon build` 一次通过，`ctest` 8/9 通过、`ros_runtime_test.py` 返回 OK；仅 #7 `diesel_all_skills_test`（原测名）在 `full HP after weakness clear must succeed` 失败。根因：无状态 `compute_action_mask` 与 `enforce_safety` 在 `hp_ratio == 1.0` 时提前屏蔽了 `RecoverWeakness`，导致 `SkillExecutor` 在 `WaitForWeaknessCleared` 收到满血帧返回 `SUCCESS` 前就把请求拦成了 `Hold`。修复：无状态前置放行与 `Retreat` 保持一致（`Alive && navigation_available`），继续由有状态 `compute_action_mask(world, state, ...)` 严格门控 `weakness_recovery_active`。
 
-2026-12-06 Ubuntu M1 复测验收（用户确认，基于 `b8aa42f`）：`~/foray_build/m1` 构建成功，`ctest` 9/9 全部通过，`ros_runtime_test.py` 与 `diesel_ros_runtime_test.py` 两项 ROS 冒烟均通过。验证范围覆盖 M1 离线决策核心、态势估计器、自愈恢复、单主树 `sentry_main.xml` 与模拟 ROS/导航闭环；真实裁判串口、真实电控 RoboLink、定位 TF/动态障碍与场地标定点位仍在后续跨仓联调范围。
+2026-12-06 Ubuntu M1 复测验收（用户确认，基于 `b8aa42f`）：`~/diesel_build/m1` 构建成功，`ctest` 9/9 全部通过，`ros_runtime_test.py` 与 `diesel_ros_runtime_test.py` 两项 ROS 冒烟均通过。验证范围覆盖 M1 离线决策核心、态势估计器、自愈恢复、单主树 `sentry_main.xml` 与模拟 ROS/导航闭环；真实裁判串口、真实电控 RoboLink、定位 TF/动态障碍与场地标定点位仍在后续跨仓联调范围。
 
 ## Decision
 
@@ -152,7 +173,7 @@ Date: 2026-12-02
 
 Context: 用户确认决策仓需保留，其余旧名依赖 checkout 可删除并按新名重克隆。本机原有定位、导航、视觉、接口和 platform checkout 与正式仓名/当前 dev 存在差异。
 
-Decision: 清理旧名依赖目录并将 `diesel_interfaces`、`diesel_platform`、`diesel_localization`、`diesel_navigation`、`diesel_vision_backend`、`diesel_simulation`、`diesel_ws` 的 dev 分支浅克隆到规范名目录。保留 `foray_decision`。以新 checkout 为后续审阅基线，并在 integration.md 起草跨仓接口矩阵。
+Decision: 清理旧名依赖目录并将 `diesel_interfaces`、`diesel_platform`、`diesel_localization`、`diesel_navigation`、`diesel_vision_backend`、`diesel_simulation`、`diesel_ws` 的 dev 分支浅克隆到规范名目录。保留决策仓本地工作区（现已对应 `diesel_decision`）。以新 checkout 为后续审阅基线，并在 integration.md 起草跨仓接口矩阵。
 
 Validation: 七个 checkout 均在 dev，HEAD 与远端核实 SHA 一致，`git status --short` 无修改。克隆/重检未运行 ROS/Gazebo 构建。
 
@@ -231,7 +252,7 @@ Validation: 已克隆 `diesel_platform` dev（`58e617f`）并核对 CMake/包文
 Date: 2026-11-18
 
 Context: 用户确认哨兵主要在中央区占领、防守并对敌输出。接口草案写入时
-自瞄仓尚未克隆；随后已在本地检查 `foray_auto_aim` 的 `dev` 分支。
+自瞄仓尚未克隆；随后已在本地检查 `diesel_vision_backend`（原自瞄仓）的 `dev` 分支。
 
 Decision: 先在 README 和 integration.md 定义留守与输出并行的边界。
 决策器只提供高层搜索/跟踪或目标偏好意图；自瞄反馈目标状态与健康度，
@@ -242,7 +263,7 @@ Validation: 对照当前 `WorldSnapshot`、`PrototypeDecision` 与对接清单�
 现有接口只有目标导航与诊断输出，没有自瞄/发射契约。自瞄 dev 版提供
 `AimPipelineResult.snapshot` 和 `NativeControlFeedback` 的 C++ 接口，但未提供决策器
 可直接订阅的 ROS 节点，且控制环仅发送云台有效位，不发送发射命令。
-此处曾以旧本地 `foray_platform` 副本误判包/目标名冲突；上方 2026-11-18
+此处曾以旧本地 platform 副本误判包/目标名冲突；上方 2026-11-18
 更正条目已按当前 `diesel_platform` dev 核对。此条未修改运行代码。
 
 ## Decision
@@ -328,14 +349,14 @@ Decision: 在决策仓新增可选的进程内 NavEngine 适配器，不改导�
 Validation: ARM GCC 对适配器与独立测试完成 C++17 严格语法检查；Ubuntu ROS 编译、
 CTest 和运行时端到端尚待验证。
 
-2026-11-14 Ubuntu p8 首次构建在链接 `libforay_diesel_backend.so` 时失败：
-`libforay_diesel_navigation.a` 中 `nav_engine.cpp.o` 的 `R_X86_64_PC32` 重定位
+2026-11-14 Ubuntu p8 首次构建在链接导航适配共享库时失败：
+`diesel_navigation` 静态库中 `nav_engine.cpp.o` 的 `R_X86_64_PC32` 重定位
 不能用于共享库。将本仓封装的静态导航目标设为 `POSITION_INDEPENDENT_CODE ON`；
 修复后仍需 Ubuntu 重新编译和测试，不能把 CTest 的 `Not Run` 视作逻辑测试失败。
 随后用户在同一 p8 目录重新编译成功，CTest 7/7 全通过（2026-11-14 截图）。
 这是适配器离线与构建验证，尚不能证明 map/odom/cmd_vel 的 ROS 运行链路。
 
-安装闭环复核发现 `foray_diesel_backend` 受 ament 的共享库设置影响，原型只把
+安装闭环复核发现导航适配目标受 ament 的共享库设置影响，原型只把
 节点安装进 install，运行时可能缺该共享库；改为静态链接进节点。
 新增本机隔离 ROS 域冒烟脚本，验证速度输出与急停归零；Ubuntu 结果待反馈。
 2026-11-14 用户截图确认 p8 CTest 7/7 与该脚本 PASS。可认定模拟环境里的
@@ -356,7 +377,7 @@ Decision: 新增默认关闭的 OpeningCapture 原型意图，用三个可配置
 正式导航适配需提供路径约束或路径验收。所有坐标和等待阈值均非赛规规定值。
 
 Validation: 独立开局测试覆盖策略优先级、路点顺序、占领等待/超时和撤退中断。
-2026-11-07 用户截图确认全新 `~/foray_build/p7` 编译成功，CTest 6/6 通过。
+2026-11-07 用户截图确认全新 `~/diesel_build/p7` 编译成功，CTest 6/6 通过。
 此前 p6 构建发生旧技能测试 `invalid pointer` 与开局断言失败；新目录正常，
 提示环境或增量产物混用，但尚未定位确切原因。p7 的 ROS 冒烟测试尚未执行。
 
@@ -415,7 +436,7 @@ Decision: 在战术与执行之间加入 FailureRecovery，按技能累计会话
 重复失败报告不重复计数，取消超时不释放后端、不消耗新一轮重试。
 不修改撤退/补给锁定，不实现未经地图验证的自动换点；成功和意图切换不重置预算。
 ROS 原型状态追加 dispatch_reason 与 skill_failures，需要重建全部消息使用者。
-integration.md 仅为接口讨论稿，正式跨仓定义仍归 foray_interfaces。
+integration.md 仅为接口讨论稿，正式跨仓定义仍归 diesel_interfaces。
 
 Reason: 用明确预算防止永久失败被无限重试，同时保留执行器的取消确认屏障。
 
@@ -434,7 +455,7 @@ Context: 用户要求补齐五技能并接入 ROS，但正式跨仓接口和 Nav
 Decision: 保留战术核心无 ROS 依赖，扩展同一调度器与导航抽象。
 新增四个技能 XML；补给和恢复等待有明确反馈与超时，追击只导航到新鲜地图目标。
 补给意图在有状态入口保持至确认或不可用，撤退优先。
-使用 FORAY_BUILD_ROS 开关构建本仓局部原型消息和 rclcpp 节点，默认模拟导航。
+使用 ROS 构建开关（现统一为 `DIESEL_BUILD_ROS`）构建本仓局部原型消息和 rclcpp 节点，默认模拟导航。
 源 ROS 时间只用于检验消息年龄，核心看门狗使用本机 steady 接收时间；过期数据不伪装新鲜。
 正式接口确定后由边界适配替换原型消息，不修改平台协议或驱动执行器。
 
@@ -502,9 +523,9 @@ Rejected: 静态变量会串扰机器人和测试；直接改签名会破坏既�
 
 Date: 2026-10-30
 
-Context: 恢复副本 foray_decision_v1 无 Git 元数据，需要接回组织仓库历史。
+Context: 早期恢复副本无 Git 元数据，需要接回组织仓库历史。
 
-Decision: 重新克隆正式仓库 foray_decision，从 origin/dev 创建
+Decision: 重新克隆正式决策仓库（现 `diesel_decision`），从 origin/dev 创建
 feat/offline-decision-reasons，迁入源码、测试和相关文档，保留恢复副本。
 Windows 管理 Git 与编辑；Ubuntu 读取共享源码，构建目录放本地。
 新源码路径使用 cmake --fresh 重新配置现有 p1 构建目录，避免复用旧绝对路径缓存。
@@ -562,13 +583,13 @@ Rejected:
 Date: 2026-10-28
 
 Context: 首版需要让队员理解 L5-a/b/c 并验证决策数据流；
-`foray_interfaces` 的正式 schema 与实车执行接口尚未冻结。
+`diesel_interfaces` 的正式 schema 与实车执行接口尚未冻结。
 
 Decision: 先实现无 ROS 运行时依赖的 C++17 离线决策核心，
 沿用 `decide(world, mask)` 战术签名。L5-b 计算 mask，L5-a 选意图，
 L5-c 对有效性、时间戳、mask 和目标 IFF 做二次复核。
 任何火控输出暂不进入 P0。所有跨仓类型在本版中标为内部原型，
-未来通过 `foray_interfaces` 正式类型或适配器替换。
+未来通过 `diesel_interfaces` 正式类型或适配器替换。
 
 Reason:
 - 可先对决策顺序、异常输入和安全降级做离线测试

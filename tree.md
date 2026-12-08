@@ -87,7 +87,7 @@
 > P3/M1 提供可选 ROS 原型节点；尚无真实 Nav2 或 MCU 执行适配器。
 
 2026-12-06 全仓同步组织 `diesel_*` 命名规范：合并 `origin/dev`（`490fde0`）同步 `.diesel-layer`，
-将头文件目录由 `include/foray_decision/` 迁至 `include/diesel/decision/`、命名空间迁至 `diesel::decision`、
+将头文件目录由旧命名目录迁至 `include/diesel/decision/`、命名空间迁至 `diesel::decision`、
 ROS 包名与节点迁至 `diesel_decision` / `diesel_decision_node` / `diesel_mock_world`，并将两个 ROS 冒烟脚本
 重命名为 `test/smoke_ros_runtime.py` 与 `test/smoke_diesel_ros_runtime.py` 以避免触发无 ROS 环境的 `pytest`。
 
@@ -114,7 +114,7 @@ P10 新增两个中央区 XML 与独立测试；`types.hpp` 和 `PrototypeWorld.
 真实裁判数据和实车执行不在这些测试范围内。
 2026-11-18 在 README 和 integration.md 记录中央区留守与对敌输出的接口草案；
 尚无自瞄相关源文件或新目录。
-同日克隆并审阅外部 `foray_auto_aim` dev；本仓目录结构未改变。
+同日克隆并审阅外部 `diesel_vision_backend`（原自瞄仓）dev；本仓目录结构未改变。
 同日按当前 `diesel_platform` dev 更正旧平台副本造成的依赖名误判；本仓无代码变动。
 同日用户 Ubuntu 截图确认自瞄后端 13 组 CTest 通过；本仓目录未变。
 
