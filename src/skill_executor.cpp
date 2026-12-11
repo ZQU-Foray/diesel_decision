@@ -30,6 +30,11 @@ struct ExecutionContext {
     std::size_t index = 0;
     std::size_t opening_index = 0;
     std::size_t defend_index = 0;
+    DefendPointScorer defend_scorer;
+    std::optional<NavigationGoal> last_defend_canonical_goal;
+    bool defend_force_shift = false;
+    bool has_defend_shift_time = false;
+    std::uint64_t last_defend_shift_ms = 0;
     NavigationGoal goal;
     WorldSnapshot world;
     DecisionConfig policy;
@@ -253,16 +258,44 @@ class SelectCentralDefendGoal : public SelectGoalBase {
     using SelectGoalBase::SelectGoalBase;
     BT::NodeStatus tick() override
     {
+        if (context_.config.dynamic_defend_scoring_enabled) {
+            const CostQuery query = [this](double mx, double my) {
+                MapCellCost cell;
+                double cost = 0.0;
+                bool lethal = false;
+                if (context_.navigation.query_map_cost(mx, my, cost, lethal)) {
+                    cell.valid = true;
+                    cell.normalized_cost = cost;
+                    cell.lethal = lethal;
+                }
+                return cell;
+            };
+            const auto best = context_.defend_scorer.select(
+                context_.world, context_.policy,
+                context_.config.central_defend_points,
+                context_.last_defend_canonical_goal,
+                context_.defend_force_shift, query,
+                context_.config.defend_scorer);
+            context_.defend_force_shift = false;
+            if (best.valid) {
+                context_.last_defend_canonical_goal = best.canonical_goal;
+                return publish_goal(best.map_goal);
+            }
+        }
         if (!context_.config.central_defend_points.empty()) {
             const std::size_t idx =
                 context_.defend_index %
                 context_.config.central_defend_points.size();
+            context_.last_defend_canonical_goal =
+                context_.config.central_defend_points[idx];
             return publish_goal(context_.to_map_goal(
                 context_.config.central_defend_points[idx]));
         }
         if (context_.config.opening_route.size() != 3) {
             return BT::NodeStatus::FAILURE;
         }
+        context_.last_defend_canonical_goal =
+            context_.config.opening_route.back();
         return publish_goal(
             context_.to_map_goal(context_.config.opening_route.back()));
     }
@@ -429,6 +462,10 @@ class WaitForCentralControl : public BT::StatefulActionNode {
     BT::NodeStatus onStart() override
     {
         started_ = context_.now_ms;
+        if (remain_) {
+            context_.last_defend_shift_ms = context_.now_ms;
+            context_.has_defend_shift_time = true;
+        }
         return onRunning();
     }
     BT::NodeStatus onRunning() override
@@ -465,22 +502,36 @@ class WaitForCentralControl : public BT::StatefulActionNode {
                 if (distance_xy(canonical,
                                 context_.policy.central_zone_center) >
                     context_.policy.central_zone_radius_m) {
+                    context_.last_defend_shift_ms = context_.now_ms;
+                    context_.has_defend_shift_time = true;
                     return BT::NodeStatus::SUCCESS;
                 }
             }
-            // 中央区多点轮换躲 42mm：周期到或受击时切下一个候选安全点。
-            if (context_.config.central_defend_points.size() > 1 &&
-                context_.now_ms >= started_) {
-                const auto elapsed = context_.now_ms - started_;
+            // 中央区多点轮换/动态重评躲
+            // 42mm：使用上下文独立计时并在触发时刷新，
+            // 杜绝跨周期陈旧计时或每拍重复触发 force_shift。
+            const bool can_shift =
+                context_.config.dynamic_defend_scoring_enabled ||
+                context_.config.central_defend_points.size() > 1;
+            const std::uint64_t shift_base = context_.has_defend_shift_time
+                                                 ? context_.last_defend_shift_ms
+                                                 : started_;
+            if (can_shift && context_.now_ms >= shift_base) {
+                const auto elapsed = context_.now_ms - shift_base;
                 const bool periodic_shift =
                     elapsed >= context_.config.defend_reposition_interval_ms;
                 const bool hurt_shift =
                     context_.world.derived.under_fire &&
                     elapsed >= context_.config.defend_hurt_reposition_min_ms;
                 if (periodic_shift || hurt_shift) {
-                    context_.defend_index =
-                        (context_.defend_index + 1) %
-                        context_.config.central_defend_points.size();
+                    context_.defend_force_shift = true;
+                    context_.last_defend_shift_ms = context_.now_ms;
+                    context_.has_defend_shift_time = true;
+                    if (!context_.config.central_defend_points.empty()) {
+                        context_.defend_index =
+                            (context_.defend_index + 1) %
+                            context_.config.central_defend_points.size();
+                    }
                     return BT::NodeStatus::SUCCESS;
                 }
             }
@@ -767,6 +818,8 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
     if (requested != p.previous_request) {
         p.failed = false;
         p.completed = false;
+        c.defend_force_shift = false;
+        c.has_defend_shift_time = false;
         if (requested == Skill::OpeningCapture) {
             // 开局被中断后按定位断点续行（绕外路则直接跳过隧道，无定位回退入口）。
             c.opening_index = select_opening_resume_index(c, checked.reason);

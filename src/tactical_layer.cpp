@@ -1,4 +1,5 @@
 #include "diesel/decision/decision.hpp"
+#include "diesel/decision/state_estimator.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,34 @@ constexpr double kSafeControlLead = 120.0;
 constexpr double kEndgameDiagnosticThreshold = 0.45;
 // 2027 协议附录二（79 页）：1 号为重装机器人（42mm 单发 200 伤）。
 constexpr std::uint8_t kHeavyRobotNumber = 1;
+// 进出 820 mm 隧道沿穿越主轴（X 方向）的对正缓冲余量：车体半宽 0.30 m + 0.05
+// m。 仅沿 X 轴外扩，不向南北实体高地墙外扩，避免复活动线或高地南侧被误锁
+// AlignStraight。
+constexpr double kTunnelApproachMarginM = 0.35;
+
+bool near_ally_tunnel(const WorldSnapshot &world, std::uint64_t now_ms,
+                      const DecisionConfig &config)
+{
+    if (world.derived.in_tunnel_corridor) {
+        return true;
+    }
+    const bool pose_fresh =
+        channel_fresh(world.pose_valid && world.robot_pose.has_value(),
+                      world.pose_timestamp_ms, now_ms, config.max_pose_age_ms);
+    if (!pose_fresh) {
+        // 无新鲜定位时无法确认已驶出隧道，开局穿洞保守摆正车身。
+        return true;
+    }
+    const NavigationGoal canonical =
+        to_canonical_pose(*world.robot_pose, world.hardware.team_side,
+                          config.field_length_m, config.field_width_m);
+    const RectZone padded{
+        config.ally_tunnel_corridor.min_x - kTunnelApproachMarginM,
+        config.ally_tunnel_corridor.min_y,
+        config.ally_tunnel_corridor.max_x + kTunnelApproachMarginM,
+        config.ally_tunnel_corridor.max_y};
+    return padded.contains(canonical.x, canonical.y);
+}
 
 /// 计算 [0, 1] 连续残局控区权重，由剩余时间与控制度差共同平滑调制：
 /// RMUL 2027 中央区至补给区往返约 14 m（~7 s）+ 10% 回满（25%/s 约 3.6 s）
@@ -67,9 +96,11 @@ ChassisMode select_chassis_mode(Skill skill, const WorldSnapshot &world,
         !world.hardware.chassis_power_on) {
         return ChassisMode::Stop;
     }
-    // 隧道净宽 820 mm，车体 593 mm 外接圆 839 mm：穿洞严禁小陀螺。
+    // 隧道净宽 820 mm，车体 593 mm 外接圆 839 mm：仅在隧道走廊内、进出洞缓冲带
+    // 或无定位无法确认已出洞时禁止小陀螺；驶出隧道进入开阔区/中央区后立即解锁。
     if (world.derived.in_tunnel_corridor ||
-        (skill == Skill::OpeningCapture && !state.tunnel_bypass_active)) {
+        (skill == Skill::OpeningCapture && !state.tunnel_bypass_active &&
+         near_ally_tunnel(world, now_ms, config))) {
         return ChassisMode::AlignStraight;
     }
     // 缓冲能量上限 60 J，低于阈值优先切节能防断电 5 s（赛规 §3.3.1.4 第 32
@@ -78,7 +109,8 @@ ChassisMode select_chassis_mode(Skill skill, const WorldSnapshot &world,
         world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
         now_ms, config.max_fast_age_ms);
     if (power_fresh &&
-        world.hardware.buffer_energy_j < config.buffer_energy_eco_j) {
+        (state.eco_save_active ||
+         world.hardware.buffer_energy_j < config.buffer_energy_eco_j)) {
         return ChassisMode::EcoSave;
     }
     switch (skill) {
@@ -92,7 +124,17 @@ ChassisMode select_chassis_mode(Skill skill, const WorldSnapshot &world,
     case Skill::RecaptureCentral:
     case Skill::Pursue:
         return ChassisMode::SpinVariable;
-    case Skill::OpeningCapture:
+    case Skill::OpeningCapture: {
+        const bool rfid_fresh = channel_fresh(world.hardware.rfid_valid,
+                                              world.hardware.rfid_timestamp_ms,
+                                              now_ms, config.max_medium_age_ms);
+        const bool in_central = rfid_fresh && world.hardware.rfid_central_zone;
+        // 驶出隧道后在中央区等待占领、受击或发现敌车时启用变速小陀螺防 42mm。
+        return (in_central || world.derived.under_fire ||
+                (world.enemy_visible && world.enemy_confirmed))
+                   ? ChassisMode::SpinVariable
+                   : ChassisMode::FastMove;
+    }
     case Skill::Patrol:
         return ChassisMode::FastMove;
     case Skill::Hold:
@@ -145,13 +187,17 @@ FirePolicy select_fire_policy(Skill skill, const WorldSnapshot &world,
                           world.hardware.shooter_heat_limit) {
         return FirePolicy::HoldFire;
     }
+    // 允许发弹量 <= 节流阈值（默认 200 /
+    // 750）时严格节流点射，仅终局决胜允许豁免。
+    if (world.ammo <= config.conserve_ammo_threshold && !endgame) {
+        return FirePolicy::Conserve;
+    }
+    const bool heavy_threat = world.target_robot_id == kHeavyRobotNumber ||
+                              world.derived.heavy_hit_recent;
     if (world.derived.has_tunnel_cooling_buff ||
         world.central_zone.enemy_activating ||
-        skill == Skill::RecaptureCentral || endgame) {
+        skill == Skill::RecaptureCentral || endgame || heavy_threat) {
         return FirePolicy::BurstFull;
-    }
-    if (world.ammo <= config.conserve_ammo_threshold) {
-        return FirePolicy::Conserve;
     }
     return FirePolicy::Conserve;
 }
@@ -231,7 +277,7 @@ Decision decide(const WorldSnapshot &world, const DecisionState &state,
                 if (config.opening_enabled) {
                     // 连续效用调制：基础撤退意愿(185) + 血量缺口(0..55) +
                     // 连续 DPS/42mm 威胁压迫(0..70) -
-                    // 残局控区连续压制(0..180)。 残局最后 <=10 s
+                    // 残局控区连续压制(0..180)。残局最后 <=10 s
                     // 打平时往返补给(~10.6 s)已来不及返场，
                     // 连续压制使中央区防守自然胜出；领先充足或时间充裕且高 DPS
                     // 时仍撤退。

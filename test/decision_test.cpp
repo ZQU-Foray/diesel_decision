@@ -277,6 +277,19 @@ void test_2027_dynamic_utility_and_short_pursue()
                 endgame_hold.fire_policy == FirePolicy::BurstFull,
             "endgame with confirmed enemy must hold central with BurstFull");
     w.derived.has_tunnel_cooling_buff = false;
+
+    // 5b. 非残局低弹量 (<= 200) 即使敌方踩圈也必须严格节流 Conserve。
+    w.metrics.stage_remain_time_s = 120;
+    w.hp_ratio = 0.80;
+    w.ammo = 199;
+    w.central_zone.enemy_activating = true;
+    DecisionState conserve_state;
+    conserve_state.opening_complete = true;
+    require(run_decision(w, 10100, conserve_state, config).fire_policy ==
+                FirePolicy::Conserve,
+            "ammo <= conserve_ammo_threshold outside endgame must Conserve");
+    w.ammo = 750;
+    w.central_zone.enemy_activating = false;
     w.enemy_visible = false;
     w.enemy_confirmed = false;
 

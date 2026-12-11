@@ -17,7 +17,8 @@ bool valid_config(const DecisionConfig &config)
            std::isfinite(config.short_pursue_max_radius_m) &&
            config.short_pursue_max_radius_m > 0.0 &&
            std::isfinite(config.central_zone_radius_m) &&
-           config.central_zone_radius_m > 0.0;
+           config.central_zone_radius_m > 0.0 &&
+           config.buffer_energy_eco_exit_j >= config.buffer_energy_eco_j;
 }
 
 } // 匿名命名空间
@@ -36,6 +37,11 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         probe.reason == DecisionReason::InvalidWorld ||
         probe.reason == DecisionReason::StaleWorld ||
         probe.reason == DecisionReason::LifecycleUnknown) {
+        // 急停/坏数据/超时均会切断底盘输出并切 Stop，清掉短时缓冲能量节能锁存，
+        // 避免恢复通信后残留误降功率；若恢复时缓冲仍 < 25
+        // J，首帧会立即重入节能。 保留 retreat_active /
+        // weakness_recovery_active 不被异常帧误解除。
+        state.eco_save_active = false;
         return probe;
     }
 
@@ -48,6 +54,7 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
         state.retreat_active = false;
         state.weakness_recovery_active = false;
         state.short_pursue_active = false;
+        state.eco_save_active = false;
         return probe;
     }
 
@@ -95,6 +102,24 @@ Decision run_decision(const WorldSnapshot &world, std::uint64_t now_ms,
             world.central_zone.controlled_by_ally) {
             state.opening_complete = true;
         }
+    }
+
+    // 底盘缓冲能量滞回更新（赛规 §3.3.1.4：上限 60 J，耗尽断电 5 s）。
+    // 刚遭 42mm 重击且缓冲仍在硬底线以上时提前释放滞回，优先保小陀螺生存。
+    const bool power_fresh = channel_fresh(
+        world.hardware.power_heat_valid, world.hardware.power_heat_timestamp_ms,
+        now_ms, config.max_fast_age_ms);
+    if (power_fresh) {
+        if (world.hardware.buffer_energy_j < config.buffer_energy_eco_j) {
+            state.eco_save_active = true;
+        } else if (world.hardware.buffer_energy_j >=
+                       config.buffer_energy_eco_exit_j ||
+                   world.derived.heavy_hit_recent) {
+            state.eco_save_active = false;
+        }
+    } else {
+        // 功率热量通道断流过期后清除陈旧节能锁存，恢复时以实时缓冲能量为准。
+        state.eco_save_active = false;
     }
 
     // 统一经过 L5-b -> L5-a -> L5-c，不再绕开战术层。

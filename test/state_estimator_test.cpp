@@ -122,6 +122,48 @@ void test_weakness_lifecycle()
             "ally supply RFID with shooter unlock must clear Weak");
 }
 
+void test_explicit_dead_stays_fail_closed_against_lagged_hp()
+{
+    StateEstimator estimator;
+    DecisionConfig config;
+
+    auto w = base_world(2000);
+    estimator.update(w, 2000, config);
+    require(w.robot_life_state == RobotLifeState::Alive,
+            "initial frame must be Alive");
+
+    // 显式状态先报 Dead（0.0 HP），但 10 Hz 0x0201 仍滞后携带 50 ms 前的非零
+    // HP： 不得被滞后硬件血量覆写成 Alive。
+    w = base_world(2050);
+    w.robot_life_state = RobotLifeState::Dead;
+    w.hp_ratio = 0.0;
+    w.hardware.status_timestamp_ms = 2000;
+    w.hardware.current_hp = 30;
+    estimator.update(w, 2050, config);
+    require(w.robot_life_state == RobotLifeState::Dead && near(w.hp_ratio, 0.0),
+            "explicit Dead must not be resurrected by lagged 10 Hz HP");
+
+    // 随后 0x0201 同步到 0 HP，保持 Dead；读条复活 80 HP 锁枪进入 Weak + 30s
+    // 无敌。
+    w = base_world(2100);
+    w.robot_life_state = RobotLifeState::Dead;
+    w.hp_ratio = 0.0;
+    w.hardware.current_hp = 0;
+    w.hardware.shooter_power_on = false;
+    estimator.update(w, 2100, config);
+    require(w.robot_life_state == RobotLifeState::Dead,
+            "zero 0x0201 HP must keep Dead");
+
+    w = base_world(12000);
+    w.robot_life_state = RobotLifeState::Alive;
+    w.hardware.current_hp = 80;
+    w.hardware.shooter_power_on = false;
+    estimator.update(w, 12000, config);
+    require(w.robot_life_state == RobotLifeState::Weak &&
+                w.derived.weakness_invincible_remain_ms == 30000,
+            "respawn after lagged-HP death must transition cleanly to Weak");
+}
+
 void test_central_progress_estimator()
 {
     StateEstimator estimator;
@@ -224,6 +266,7 @@ int main()
     try {
         test_team_mirroring();
         test_weakness_lifecycle();
+        test_explicit_dead_stays_fail_closed_against_lagged_hp();
         test_central_progress_estimator();
         test_hurt_dps_and_tunnel_detection();
         std::cout << "diesel_state_estimator_test: PASS\n";

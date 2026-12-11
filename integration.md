@@ -3,9 +3,9 @@
 当前外部导航、自瞄尚未完成。本清单用于和模块负责人确认需求，不冻结话题、消息
 或平台协议，不表示对应仓已承诺实现。正式定义应收敛到 `diesel_interfaces`，以该仓已生成消息及规范文件为准。
 
-## 当前 dev 基线核实（2026-12-02）
+## 当前 dev 基线核实（2026-12-08）
 
-本机已按 `dev` 重新克隆当前依赖仓。接口 `752f8a4`、platform `467e9d1`、定位 `7f4d81a`、导航 `66c2e5a`、视觉后端 `b97bed6`、仿真 `33f692b`、workspace `71042b6`。旧名定位/导航/视觉/platform/接口 checkout 已移除，决策仓保留。该基线是源码审阅与接口评审基线；`diesel_ws/.repos` 当前 platform pin 仍是 `58e617f`，在维护者评审更新前，不能视为已锁定整机版本。
+按 `ZQU-Foray` 各仓 `dev` 远端与 Discussion #15 对齐后的基线记录如下：`diesel_interfaces` `f9fbc30`（v1.0.0 接口契约冻结于 `9235f49`）、`diesel_platform` `33fc638`、`diesel_localization` `b46a106`、`diesel_navigation` `7e03dd4`（C++ 核心代码自 `66c2e5a` 延续）、`diesel_vision_backend` `11c2d10`、`diesel_simulation` `08c1756`、`diesel_ws` `900c26c`。决策仓已完成 `AUTO`/`ON`/`OFF` 零参数 `colcon build` 自适应开关与安装产物 RPATH 硬化以配合 `diesel_ws` Humble 集成构建；下表契约映射仍待与冻结后的 `diesel_interfaces` v1.0.0 逐字段对齐升级。
 
 ## M1 跨仓接口诉求清单（2026-12-06 核对 2027 通信协议 V1.0.0 与各仓源码）
 
@@ -104,7 +104,7 @@
 ## 自瞄：后续任务协调，不等同于追击导航
 
 - 当前 Pursue 只执行移动，不控制瞄准或开火。
-- 已检查 `foray_auto_aim` dev（提交 `b97bed6`，包名 `diesel_vision_backend`）：
+- 已检查 `diesel_vision_backend` dev（提交 `b97bed6`，包名 `diesel_vision_backend`）：
   `AimPipelineResult.snapshot` 可提供单目标世界系轨迹、置信度与单调时间戳；
   `NativeControlFeedback` 提供链路/控制健康状态，但不代表电机已执行。
 - 当前自瞄仓只有 C++ 后端库，没有决策器可直接订阅的 ROS 状态节点或发射接口。
@@ -116,7 +116,7 @@
 - 已按 GitHub 当前 `diesel_platform` dev（`58e617f`）复核：其
   `src/diesel_platform_core` 提供 `diesel_platform_core` CMake 包和
   `diesel_platform::link` 导出目标，与自瞄 dev 的依赖名一致。
-  先前拿旧本地 `foray_platform` 副本比较得出的名称冲突结论已撤回。
+  先前拿旧本地 platform 副本比较得出的名称冲突结论已撤回。
   这仅确认源码契约一致，Ubuntu 联合构建与运行仍待验证。
 - 留守中央区与输出伤害可同时发生；导航技能切换不应直接切断或授权自瞄发射。
 - 决策拟输出的仅是目标搜索/跟踪使能、目标偏好等高层意图；不输出扳机命令。

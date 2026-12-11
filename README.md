@@ -6,6 +6,128 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 
 决定「做什么」，但只输出**意图**——安全包络由技能层与安全门强制。
 
+## M3-A：真实 RMUL 2027 STEP 地图全链路闭环与动态障碍联调（2026-12-06 冻结）
+
+在 M2.5（`feat/rmul2027-m2-tuning`，12/12 CTest 与 6/6 CI 全绿）基础上，接入兄弟仓 `diesel_navigation`
+的官方 2.5 cm `rmul_2027.pgm`（来源 `RMUL2027_3V3_V1.0.0.stp`）与 `NavEngine` A* + 纯追踪控制器，补齐纯 2D
+轻量博弈仿真无法验证的真实几何障碍、820 mm 隧道通过性、禁隧道绕外路与真实代价图动态避障闭环：
+
+1. **官方 STEP 场地坐标校准（替换原型占位点）**：
+   - 己方补给区撤退/出生点 `retreat_point` 校准为红方官方出生点 `(1.25, 6.75)`（来源 `diesel_simulation`
+     `parameters.json`），在真实 `rmul_2027.pgm` 中离墙净空由旧占位 `(0.80, 7.20)` 的 `0.340 m` 提升至 `0.936 m`；
+   - 对方补给禁区硬围栏 `enemy_supply_forbidden` 校准为 `[9.50, 0.00, 12.00, 2.00]`（红补给区 `[0.0, 2.5] × [6.0, 8.0]`
+     的 180° 中心镜像）；
+   - 红方开局隧道参考点位校准为入口 `(2.40, 7.46)`、出口 `(4.60, 7.46)`（实图净空均 `0.459 m` > 车体半径 `0.32 m`）、
+     中央区占领点 `(6.00, 4.00)`（`config/decision.yaml` 中 `opening_enabled` 仍默认 `false`，不破坏通用冒烟）。
+2. **`DieselNavigationBackend` 动态障碍注入、运行时隧道开关与膨胀代价查询**：
+   - 保留静态底图 `static_map_` 与实时工作图 `active_map_` 分离，提供 `set_dynamic_obstacles(...)` 安全叠画/清除动态障碍
+     （避免 `diesel::nav::Costmap::stamp_obstacles()` 直接覆盖基准底图导致障碍残留）；
+   - 新增运行时隧道开关 `set_tunnel_enabled(bool)` 并在 `diesel_decision_node` 中与 `state_.tunnel_bypass_active`
+     同步——修复原 `no_tunnel.yaml` / `TunnelBypassed` 仅跳过中间隧道点、但 `NavEngine` 仍自动走 `force_open`
+     隧道的真实缺陷；
+   - 维护与 `NavEngine::build_safe_map()` 同源的膨胀查询层 `query_map_`，使 `query_map_cost()`（供 `DefendPointScorer`
+     消费）准确反映车体半径膨胀、动态障碍占位与隧道启用状态；同时暴露只读 `current_path()` 供轨迹诊断。
+3. **真实 STEP 地图全链路闭环集成测试与中文诊断 CLI**：
+   - 当启用技能层（`DIESEL_BUILD_SKILLS` 为 `AUTO` 检测到 BehaviorTree.CPP 4 或显式 `ON`）且传入 `DIESEL_NAV_SOURCE_DIR` 时构建 `diesel_real_map_integration_test`
+     （纳入 CTest）与中文演示入口 `diesel_real_map_demo`（支持 `--dump-trace <路径.jsonl>` 对接 `scripts/analyze_trace.py`）；
+   - 加载真实 `rmul_2027.pgm` + `shared.yaml` + `rmul_2027.yaml` + `rmul_2027.regions.txt`，20 Hz 闭环串联真实
+     `StateEstimator` → `run_decision` → `FailureRecovery` → `SkillExecutor`（`sentry_main.xml`）→ `DefendPointScorer`
+     → `DieselNavigationBackend`（真实 A* 与纯追踪速度积分），验证四项真实几何场景且全程零静/动态碰墙：
+     1. 红方开局穿 820 mm 上隧道（验证命中官方 A3 窗口 `x∈[3.325,3.675], y∈[7.06,7.86]`、洞内强制 `AlignStraight`、出洞进圈解锁 `SpinVariable`）；
+     2. 蓝方 180° 镜像穿下隧道（`robot_id=107`，验证命中蓝方 A3 窗口 `x∈[8.325,8.675], y∈[0.14,0.94]`）；
+     3. 动态障碍堵死红方隧道出口 → `FailureRecovery` 触发 `TunnelBypassed` → 后端关闭隧道区域 → 真实 A* 规划绕红方高地南侧外路抵达中央区；
+     4. 真实中央区静态防守点被动态障碍占位 → `DefendPointScorer` 查询真实膨胀代价图避开障碍、选出可达安全点并由 `NavEngine` 无碰撞抵达。
+
+> **M3-A 与 PR #3 / #4 审阅修复验证状态（2026-12-07）**：
+> - **M3-A 首轮实测基线（`1e274b4` / `3c728e9`）**：已在本机 Ubuntu ROS 2 Jazzy 全新目录 `~/diesel_build/diesel_m3a`
+>   （命令传 `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>`）验收：
+>   `ctest` **13/13 PASS**（22.81 s，含 `#13 diesel_real_map_integration_test`）；`diesel_real_map_demo` 4 场景全程
+>   实体墙碰撞=0、动态障碍碰撞=0（红方穿洞 `9.15 s / 7.06 m` 最小净空 `0.258 m`、蓝方镜像 `9.15 s / 7.05 m` 最小净空
+>   `0.259 m`、堵洞绕外路 `16.65 s / 9.95 m` 最低 `Y = 2.63 m` 最小净空 `0.238 m`、中央区动态换点 4 选 4 达且距动态障碍
+>   `0.65–0.93 m`）；`smoke_ros_runtime.py`（OK）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
+> - **PR #2 / #3 / #4 审阅缺陷清零与 Ubuntu Release 全量复测（2026-12-08，`feat/rmul2027-m3a-realmap` `d9fd98a`）**：
+>   - 已同步 PR #2 核心修复并逐项修复 PR #3/#4 暴露的 12 处真实缺陷（`MapCellCost` 默认 fail-closed、`MaintainCentralControl`
+>     独立计时防抖、`BattleSim` 独立安全预言机 + 物理底盘陀螺角速度惯性模型 + 真实 `CostQuery` + 隧道堵路走廊命中、
+>     `tactical_layer` 弹量节流死代码与隧道仅 X 轴外扩、`hysteresis` 异常帧清 `eco_save_active`、JSONL 真实落盘解析离线重放测试、
+>     `analyze_trace.py` 缺失延迟报错与恢复统计分离、`no_tunnel.yaml` 补全开局参数及 ROS 参数全量校验/文档）；
+>   - 新接入的独立安全预言机首次在 Ubuntu 复测中真实捕获 `StateEstimator::update_lifecycle()` 缺陷（显式 `Dead` 在下一 50 ms
+>     帧遇滞后非零 `0x0201 current_hp` 时被 fail-open 覆写成 `Alive`），已在 `d9fd98a` 修复并补齐回归单测；
+>   - **Ubuntu ROS 2 Jazzy `~/diesel_build/diesel_m3a`（`-DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>`）复测通过**：
+>     - `ctest`：**13/13 PASS**（`5.74 s`，含 `#6 diesel_battle_sim_test` `0.38 s`、`#7 diesel_trace_logger_test` `0.04 s`、`#13 diesel_real_map_integration_test` `4.98 s`）；
+>     - `pytest -v test/test_analyze_trace.py`：**3/3 PASS**（`0.20 s`）；
+>     - `diesel_real_map_demo --dump-trace 3 /tmp/real_bypass.jsonl` + `scripts/analyze_trace.py`：4 场景实体墙/动态障碍碰撞均=0，
+>       场景 3 无敌目标时火控 100% 保持 `HoldFire`（334 帧）、安全门统计与失败恢复退避（`RecoveryCooldown` 118 帧）分离展示，无缺失/错误延迟字段；
+>     - `smoke_ros_runtime.py`（OK，`2.761 s`，含 `mock + dynamic_defend_scoring_enabled` 告警）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
+> - **GitHub CI 与本机验证范围边界**：
+>   - `ci.yml`（ROS 2 Humble）：`-DCMAKE_BUILD_TYPE=Release`（无 BT4 时 `DIESEL_BUILD_SKILLS=AUTO` / `DIESEL_BUILD_ROS=AUTO` 自动告警并降级为纯 C++ 核心 + 轻仿真子集 + `pytest`）；
+>   - `skills.yml`（ROS 2 Jazzy）：开启 `-DDIESEL_BUILD_SKILLS=ON`，覆盖核心 + 行为树技能单测（不含外部 `diesel_navigation` 适配器与真实 STEP 地图测试）；
+>   - `ros-runtime.yml`（ROS 2 Jazzy）：开启 `-DDIESEL_BUILD_ROS=ON`，覆盖 ROS 节点编译、单测与 `smoke_ros_runtime.py`；
+>   - `diesel_nav_backend_test`、`diesel_real_map_integration_test` 与 `smoke_diesel_ros_runtime.py` 依赖外部 `diesel_navigation` 仓，仅在本机传入 `-DDIESEL_NAV_SOURCE_DIR` 时构建验收。
+> - **待实车/Gazebo 关注项**：实测拐角最小实体墙净空 `0.238–0.259 m` 略小于 593 mm 车体半宽 `0.2965 m`（源于 `diesel_navigation` `shared.yaml` 当前 `inflation_span=1.2` 与 `guard_floor_ratio=0.6`），进入 Gazebo / 实车联调时须联动调大膨胀梯度或拐角降速。
+
+## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 冻结，2026-12-07 审阅修订）
+
+基于 M2 轻仿真基准对「重装 42mm 高压压制」场景的定量诊断，在不破坏 M1/M2 接口的前提下补齐：
+
+1. **底盘缓冲能量滞回防抖（`eco_save_active`）与开局出隧道解锁小陀螺**：
+   - `DecisionConfig` 新增 `buffer_energy_eco_exit_j`（默认 `32 J`，进入阈值 `25 J`，上限 `60 J`，赛规 §3.3.1.4）；
+   - `DecisionState` 新增 `eco_save_active`，在 `< 25 J` 时锁存节能模式、恢复至 `>= 32 J` 或刚遭 42mm 重击且仍高于硬底线时释放；急停、坏数据、超时或 `power_heat` 通道失鲜时清除该短时锁存（保留 `retreat_active` / `weakness_recovery_active`），避免恢复后残留误降功率；
+   - 修复 `OpeningCapture` 驶出隧道后仍锁死 `AlignStraight` 的实战缺陷：仅在隧道走廊内、**沿隧道行进 X 方向前后外扩 0.35 m**（保持 `y ∈ [7.05, 7.87]`，不向高地南侧外扩）或缺少有效定位时禁陀螺，出洞进中央区等待占领时正常启用 `SpinVariable`。
+2. **1 号重装 42mm 主动集火压制与弹量硬节流**：
+   - 当剩余允许发弹量 `<= conserve_ammo_threshold`（默认 `200` / 750 发）且非终局时，**所有非停火场景统一收敛为 `Conserve`**；
+   - 弹量高于 `200` 发且锁定 1 号重装（`target_robot_id == 1`）或刚遭受 42mm 重击（`heavy_hit_recent`）时切为 `BurstFull`（仍严格受无已确认目标 `HoldFire`、220 热量软红线与虚弱/急停安全门 fail-closed 钳位）。
+3. **仿真基准定位与去偏物理建模**：
+   - `diesel_battle_sim` 严格定位为**状态机排错、协议看门狗与安全门回归测试台**，42mm 命中判定采用「提前瞄准点 + 0.35 s 飞行延迟 + 落地真实位移距离」，小陀螺减伤改为**独立物理底盘角速度 `spin_omega_rad_s`（有限加减速惯性）驱动**，严禁读取决策开关或 `chassis_mode` 枚举硬编码减伤；安全不变量改为独立地面真值预言机校验，不复用被测 `compute_action_mask()`。真实对抗强度与导航通过性以 M3-A 真实 STEP 地图、`diesel_simulation`（Gazebo）与实车场地验收为准。
+   - `diesel_battle_sim_cli` 输出中文场景战报（标注构建模式、`n` 与 `seed`），支持 `--compare <n>` 同种子消融对照与 `--dump-trace <场景> <路径.jsonl>` 一键导出黑匣子日志。
+4. **轻量 Python 黑匣子中文复盘脚本（`scripts/analyze_trace.py`）**：
+   - 仅使用 Python 标准库（零 ROS 与第三方依赖），解析 JSONL 黑匣子文件并输出全中文复盘报告（时长/周期、技能与 4 通道意图分布、关键战术事件时间轴、传感器分通道最大延迟及**缺失/负值字段显式报错**、分离展示「安全门拦截/降级统计」与「失败恢复退避统计」），并附纯 Python `pytest` 单测。
+
+> **M2.5 轻仿真 `Release` 实测数据（2026-12-08 修订）**：早期 `n=40` 小样本及旧版无惯性 + `SpinVariable *= 0.50` 结论已撤除。
+> 在引入有限底盘角加速度（`+12 / -16 rad/s^2`、`8.0 rad/s` 上限）、真实敌车占位 `CostQuery` 与独立安全预言机后，
+> 于 Ubuntu 24.04（`~/diesel_build/diesel_m3a`，`-DCMAKE_BUILD_TYPE=Release`，`seed=202700`）实测：
+> - `diesel_battle_sim_cli 20`（6 场景 × 20 局，全场景**独立安全预言机违规=0**）：
+>   `StandardMatch` 胜率 `100.00%` / 控区差 `+483.10` / 控区 `251.45 s` / 单帧 `0.51 μs`（`P99=0.96 μs`）；
+>   `Heavy42mmPressure` 胜率 `35.00%` / 控区差 `-71.60` / 控区 `83.45 s` / 单帧 `0.47 μs`；
+>   `TunnelBlocked` 胜率 `100.00%` / 控区 `234.60 s`；`EndgameSprint` 胜率 `100.00%` / 控区 `14.80 s`；
+>   `FaultInjection` 胜率 `100.00%` / 控区 `237.70 s`；`RespawnWeaknessCycle` 胜率 `100.00%` / 控区 `226.15 s`。
+> - `diesel_battle_sim_cli --compare 4000`（`n=4000`，`seed=202700`，`Release(NDEBUG)`，全组**独立安全预言机违规=0**）：
+>   - 完整 M2.5（动态躲弹+节能滞回）：胜率 `27.65%` | 控制度差 `-70.84` | 控区 `79.06 s` | 阵亡 `1.20` | 单帧 `0.45 μs`（`P99=3.39 μs`）
+>   - 对照 A（关闭动态躲弹，改静态轮换）：胜率 `26.77%` | 控制度差 `-74.32` | 控区 `77.95 s` | 阵亡 `1.20` | 单帧 `0.45 μs`（`P99=3.50 μs`）
+>   - 对照 B（关闭缓冲能量滞回）：胜率 `28.68%` | 控制度差 `-71.54` | 控区 `78.71 s` | 阵亡 `1.15` | 单帧 `0.45 μs`（`P99=3.29 μs`）
+> - 数据解读：在真实角加速度惯性与物理旋转判中下，动态评分在控制度差与控区时长上小幅优于静态轮换（`-70.84 / 79.06 s` vs `-74.32 / 77.95 s`）；`25 J → 32 J` 滞回与关闭滞回接近（控区略高 `79.06 s` vs `78.71 s`、但退避旋转期拉长使胜率略低 `27.65%` vs `28.68%`）。该轻仿真仅作核心状态机回归参考，真实对抗表现以 M3-A STEP 地图与后续 Gazebo / 实车联调为准。
+
+## M2：中央区动态防守评分、2027 轻量对局仿真、黑匣子与战术包（2026-12-06 冻结，2026-12-07 审阅修订）
+
+在 M1 基线基础上，M2 在本仓内不阻塞上游跨仓进度，聚焦实战策略质量与可复现验证闭环：
+
+1. **中央区动态候选点评分器（`DefendPointScorer`）**：
+   - 纯 C++17 核心模块，通过零外部依赖的抽象代价查询接口 `CostQuery` 与地图解耦；`MapCellCost` **默认 fail-closed**
+     （`valid=false, normalized_cost=1.0, lethal=true`），当 `diesel` 导航后端未加载地图或 `mock` 后端启用动态评分时
+     不会将未知/失效格误当作自由格，启动即告警并自动回落至静态 `central_defend_points`；
+   - 启用 `diesel` 导航后端时由 `DieselNavigationBackend` 直接桥接与 `NavEngine` 同源的膨胀代价图 `query_map_`；
+   - 在中央控制区可驻守半径内综合静态配置点与极坐标环形采样候选点，按障碍硬过滤、42mm 切向规避、居中余量、交战距离与稳定滞回实时打分；
+   - 接入 `SkillExecutor::SelectCentralDefendGoal`（由 `ExecutionContext::last_defend_shift_ms` 独立计时，到达与换点时刷新并在切技能时清零 `defend_force_shift`，防止高频抖动）。
+2. **2027 RMUL 3V3 轻量 2D 对局仿真与标准化场景回放（`diesel_battle_sim`）**：
+   - 无物理引擎、纯 C++17 区域/2D 运动学随机博弈，固定种子 100% 可复现；
+   - 输出与实车/M1 同源的 `WorldSnapshot`，直接驱动真实 **`StateEstimator` → `run_decision` → `DefendPointScorer`**
+     （传入含敌车占位与边界障碍的 `CostQuery`），用于核心决策状态机、看门狗与独立安全门不变量回归；**不包含** `FailureRecovery`、
+     `SkillExecutor` 行为树与真实 `NavEngine` 栅格路径规划（完整闭环由 M3-A 的 `diesel_real_map_integration_test` 覆盖）。
+   - 建模 2027 RMUL 3V3 核心机制（300 s 赛时、600 初始控制度、1 Hz `0x0101`、400 HP、750 发弹、60 J 缓冲、260/360 热量与隧道 1.5× 冷却、复活 80 HP 虚弱 30 s 无敌、1 号重装 42mm、隧道堵路压入 `ally_tunnel_corridor` 验证与故障注入），提供红蓝对称性验证与命令行入口 `diesel_battle_sim_cli`。
+3. **结构化决策黑匣子日志与离线回放（`DecisionTraceLogger`）**：
+   - 单线程 JSONL 格式记录每周期源/单调时间戳、分通道年龄、候选技能、mask、4 通道正交意图、安全门原因、恢复层计数与执行器阶段；单测真实落盘读取 JSONL 解析还原 `WorldSnapshot` 并重放 `run_decision()` 验证逐帧一致。
+4. **多套赛场战术包 YAML（`config/profiles/`）与 ROS 2 新增参数接口**：
+   - 提供 `balanced.yaml`（默认稳健控圈）、`aggressive.yaml`（积极短距前压）与 `no_tunnel.yaml`（开启 `opening_enabled: true`、配齐 STEP 校准 `opening_route` 并置 `tunnel_bypass_default: true`，实测隧道擦顶时一键绕外路）；`launch/decision.launch.py` 支持 `profile` 参数。
+   - **`diesel_decision_node` 新增 ROS 2 参数（均在节点启动时校验并在 `decision_node.cpp` / `config/decision.yaml` 附中文注释）**：
+     - `buffer_energy_eco_exit_j`（`int`，默认 `32`，须 `>= buffer_energy_eco_j`）：底盘缓冲能量节能滞回退出阈值（单位 J）；
+     - `tunnel_bypass_default`（`bool`，默认 `false`）：置 `true` 时开局直接绕外路并同步关闭 `DieselNavigationBackend` 隧道强制通行区；
+     - `dynamic_defend_scoring_enabled`（`bool`，默认 `true`）：是否启用中央区动态防守评分器；配 `backend:=mock` 启动时打印告警并安全回落至静态候选点；
+     - `trace_log_path`（`string`，默认 `""`）：结构化 JSONL 黑匣子输出路径，留空关闭；非空时启动即校验文件可写性，失败则抛出 `std::invalid_argument`。
+
+> **M2 验证口径说明（2026-12-07 修订）**：此前在 M2 中记录的 `2.01–2.22 μs / ~35 ms` 来自未传 `-DCMAKE_BUILD_TYPE=Release`
+> 的 VMware Ubuntu 调试构建（非 Release 构建），且旧版安全不变量复用了被测 `compute_action_mask()`。现已改为独立地面真值预言机
+> 并在 `diesel_battle_sim_cli` 输出中显式打印构建模式、`n` 与 `seed`，后续耗时与对抗统计统一以 Ubuntu `-DCMAKE_BUILD_TYPE=Release`
+> 实测结果为准。
+
 ## M1：2027 RMUL 3V3 哨兵决策重构基线（2026-12-06 冻结）
 
 本节结合《比赛规则手册 V1.0.0（20261015）》与《通信协议 V1.0.0（20261029）》，
@@ -20,7 +142,9 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
      `0x0204`（3 Hz，增益）、`0x0206`（事件，受击 `armor_id` 与扣血类型）、`0x0208`（10 Hz，750 允许发弹量）、
      `0x0209`（3 Hz，补给区 bit 0、中央区 bit 13、隧道增益卡）。
    - 分级新鲜度超时：1 Hz 通道默认 `2200 ms`，3 Hz 通道默认 `1000 ms`，10 Hz 通道默认 `400 ms`，
-     定位与视觉目标通道默认 `250 ms`（禁止把 1 Hz 裁判包绑死在 250 ms 全局看门狗上）。
+     定位与视觉目标通道默认 `250 ms`（禁止把 1 Hz 裁判包绑死在 250 ms 全局看门狗上）；开局完成后若仅 `0x0101`
+     1 Hz 中央区观测超时而 10 Hz 主状态正常，按 `{DefendCentral, CentralZoneUnobserved, SpinVariable}` 降级防守
+     （封锁 `RecaptureCentral`/`ShortPursue` 而不整车停机，损坏字段如 `progress > 5` 或未来时间戳仍 fail-closed `Hold`）。
 2. **红蓝方自动对称镜像**：
    - 依据 `robot_id`（`7`=红方、`107`=蓝方），围绕 2027 3V3 场地（12 m × 8 m）中心 `(6.0, 4.0)` 自动执行
      180° 中心对称坐标变换；配置 YAML 与核心策略统一以红方标准坐标系表达。
@@ -39,9 +163,8 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
      - `RecoverWeakness`：`Weak` 时安全门唯一放行，顶 30 s 无敌全速回己方补给区刷卡解虚弱，并**回满血（100%）再出山**；
      - `OpeningCapture`：开局经隧道占领中央区，**支持按自身位姿断点续行**，隧道连续受阻自动降级绕外路；
      - `RetreatAndHeal`：默认 `≤30%` 进入撤退、**回满（`100%`）出山**（防范 42mm 200 伤单发秒杀）；
-       效用由血量缺口、受击 DPS / 42mm 压力、残局剩余时间（最后 30 s 线性窗，结合往返补给+回满约 10.6 s 的赛规耗时）与控制度差（领先 ≥120 平滑归零）连续调制；
+       由剩余时间（30 s 连续残局窗口 × 控度差 `0..120` 连续调制）与连续受击威胁（`dps_norm` + 重击权重）平滑调制效用，避免阶跃震荡；
      - `DefendCentral`：己方控区期间驻守，偏离中央区半径自动拉回，并按 YAML 候选点周期轮换（受击立即换点）躲避 42mm；
-       当 `0x0101` 单通道丢包超时且数据未损坏（10 Hz 主状态与导航正常）时，降级执行 `DefendCentral` 保圈开陀螺（严格屏蔽 `ShortPursue`、保留 `CentralZoneUnobserved` 诊断原因），杜绝长断流原地 `Hold` 变砖；若观测字段越界或时间戳倒退仍 fail-closed 停机；
      - `RecaptureCentral`：中央区失控直扑抢点，由 `0x0209 bit 13` 与 `0x0101` 联合确认控区；
      - `ShortPursue`：有条件短距前压（默认离中央区中心 ≤ `2.5 m`、硬围栏禁入对方补给禁区、己方控区安全、
        `hp_ratio > 0.50`、`ammo > 50`、单次前压 ≤ `5000 ms`）。
@@ -50,7 +173,7 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
    - `chassis_mode`：`Stop / AlignStraight（穿 820 mm 窄隧道强制禁陀螺） / FastMove / SpinVariable / EcoSave（缓冲能量 < 25 J 防断电 5 s）`，
      向电控/RoboLink 提出在 `CONTROL_SNAPSHOT` 保留位原地扩展底盘模式字段，由 MCU 闭环生成随机变速陀螺
    - `aim_policy`：`Scan360 / PreferZoneIntruder / PreferHeavy42mm / PreferLowHp / TurnToHurtArmor`
-   - `fire_policy`：`HoldFire（无已确认敌方目标/热量 > 220 软红线/虚弱/禁射/停机，L5-a 与 L5-c 双重 fail-closed 钳位） / Conserve（控 750 发） / BurstFull（确认目标且满足 1.5× 冷却增益/抢点/残局）`，
+   - `fire_policy`：`HoldFire（停机/虚弱/无已确认敌目标/热量 > 220 软红线 fail-closed 停火） / Conserve（弹量 ≤ 200 严格节流点射） / BurstFull（1.5× 冷却增益、抢点或弹量充裕压制 1 号重装）`，
      仅作为火控节流建议，不单独构成发射授权
 6. **自愈恢复（`FailureRecovery v2`）与单一 `ReactiveFallback` 主行为树**：
    - 失败恢复改为**滑动时间窗计数 + 指数退避冷却 + 穿洞受阻切绕外路 + 成功/复活/新局重置**，杜绝整局永久 `Hold` 变砖。
@@ -62,31 +185,33 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 > **M1 当前构建与验证命令（`diesel_decision` 命名迁移后）**：
 > - 包名：`diesel_decision` · 头文件：`include/diesel/decision/*.hpp` · 命名空间：`diesel::decision`
 > - 节点：`diesel_decision_node` · 模拟发布器：`diesel_mock_world`
-> - CMake 开关：`-DDIESEL_BUILD_SKILLS=ON` / `-DDIESEL_BUILD_ROS=ON` / `-DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>`
+> - CMake 开关：`DIESEL_BUILD_SKILLS`（`AUTO`/`ON`/`OFF`，默认 `AUTO`） · `DIESEL_BUILD_ROS`（`AUTO`/`ON`/`OFF`，默认 `AUTO`；`colcon` / ROS 2 + BT4 环境零参数自动启用，缺 BT4 时显式告警降级核心 + 轻仿真） · `-DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>`
 > - 冒烟脚本：`test/smoke_ros_runtime.py`、`test/smoke_diesel_ros_runtime.py`
 >
 > ```bash
 > source /opt/ros/jazzy/setup.bash
-> colcon --log-base ~/foray_build/diesel_m1/log build \
->   --base-paths /mnt/hgfs/ZQU-Foray/foray_decision \
->   --build-base ~/foray_build/diesel_m1/build \
->   --install-base ~/foray_build/diesel_m1/install \
->   --cmake-args -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation
-> ctest --test-dir ~/foray_build/diesel_m1/build/diesel_decision --output-on-failure
-> source ~/foray_build/diesel_m1/install/setup.bash
-> python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/smoke_ros_runtime.py
-> python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/smoke_diesel_ros_runtime.py
+> # 零参数 AUTO（适用 diesel_ws / colcon 标准构建）：
+> colcon --log-base ~/diesel_build/ws_auto/log build \
+>   --base-paths <diesel_decision 路径> \
+>   --build-base ~/diesel_build/ws_auto/build \
+>   --install-base ~/diesel_build/ws_auto/install \
+>   --cmake-args -DCMAKE_BUILD_TYPE=Release
+> # 显式接入 diesel_navigation 实图与适配闭环：
+> colcon --log-base ~/diesel_build/diesel_m1/log build \
+>   --base-paths <diesel_decision 路径> \
+>   --build-base ~/diesel_build/diesel_m1/build \
+>   --install-base ~/diesel_build/diesel_m1/install \
+>   --cmake-args -DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>
+> ctest --test-dir ~/diesel_build/diesel_m1/build/diesel_decision --output-on-failure
+> source ~/diesel_build/diesel_m1/install/setup.bash
+> python3 <diesel_decision 路径>/test/smoke_ros_runtime.py
+> python3 <diesel_decision 路径>/test/smoke_diesel_ros_runtime.py
 > ```
 >
-> **M1 验证范围与口径区分（2026-12-07）**：
-> - **GitHub CI 实跑范围**（不含外部 `diesel_navigation` 源码）：
->   - `.github/workflows/ci.yml`（`ros:humble`，默认开关 `OFF`）：仅编译核心库与 3 组核心 CTest + `clang-format` / `ruff` / `black`；
->   - `.github/workflows/skills.yml`（`ros:jazzy`，`-DDIESEL_BUILD_SKILLS=ON`）：编译行为树与技能层，运行 8 组离线 CTest；
->   - `.github/workflows/ros-runtime.yml`（`ros:jazzy`，`-DDIESEL_BUILD_ROS=ON`）：编译 `msg` 与 `diesel_decision_node`，运行 8 组 CTest 与 `test/smoke_ros_runtime.py`。
-> - **本机 Ubuntu ROS 2 Jazzy 含 `diesel_navigation` 联调实跑**（上述命令传入 `-DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/diesel_navigation`）：
->   额外编译 `diesel_nav_backend_test`（共 9 组 CTest）与运行 `test/smoke_diesel_ros_runtime.py`；
->   PR #2 审稿整改（`0x0101` 断流降级驻守、无目标钳位 `HoldFire`、撤退连续效用调制）已于 2026-12-07 在本机 Ubuntu `~/foray_build/diesel_m1` 复测通过：**`ctest` 9/9 PASS（0.40 s）**、`smoke_ros_runtime.py`（OK，1.507 s）与 `smoke_diesel_ros_runtime.py`（PASS）。
-> - 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
+> **M1 验证状态（2026-12-06）**：完成 `diesel_decision` 仓内重命名与 CI 对齐后，已在 Ubuntu ROS 2 Jazzy
+> 全新目录 `~/diesel_build/diesel_m1` 通过 `colcon build`、`ctest` 9/9 及 `smoke_ros_runtime.py` /
+> `smoke_diesel_ros_runtime.py` 两项隔离域冒烟（用户确认），并在本机通过 `clang-format` / `ruff` / `black` 格式检查。
+> 真实裁判串口、电控 RoboLink、定位 TF 与实车标定点位仍待跨仓联调验收。
 
 ## 当前参赛范围与规则基线（2026-11-01）
 
@@ -217,7 +342,7 @@ P10 原型已增加独立的中央区观测：己方/对方占领进度、己方
 `world.timestamp_ms` 必须来自同一个单调时钟，单位毫秒。
 `decide(world, mask)` 保留 README 指定的战术层统一签名。
 这一版的 `WorldSnapshot` 等类型只是本仓内部原型；跨仓类型确定后，应由
-`foray_interfaces` 的正式类型或边界适配器接入，不能让两份结构长期并存。
+`diesel_interfaces` 的正式类型或边界适配器接入，不能让两份结构长期并存。
 
 离线构建和测试（需安装 C++17 编译器、CMake）：
 
@@ -225,7 +350,6 @@ P10 原型已增加独立的中央区观测：己方/对方占领进度、己方
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
-./build/foray_decision_demo
 ```
 
 ROS 2 Humble 环境中仍可使用下面的 `colcon build`；当前包尚无 ROS 2 节点或话题。
@@ -263,7 +387,7 @@ ROS 输入输出和技能执行留待后续实现。
 阈值必须为有限数，且满足 0 <= 进入 < 退出 <= 1；错误配置返回 InvalidConfig。
 恢复到退出阈值的有效数据会解除锁定并重新运行普通评分。
 状态重置由调用者在新会话开始时显式执行 `state = DecisionState{}`。
-新增独立连续场景测试与 `foray_hysteresis_demo`，验证边界、断流、急停、导航故障
+新增独立连续场景测试（`diesel_hysteresis_test`，原滞回演示已合并入测试与对局基准），验证边界、断流、急停、导航故障
 及多机器人状态隔离。代码注释使用中文。
 
 有状态调用示例（状态在循环外创建）：
@@ -278,14 +402,11 @@ Decision result = run_decision(world, now_ms, state);
 滞回版本先通过 ARM GCC 的 C++17 语法检查；2026-10-31 又在 Windows 原生
 完成构建与运行验证，核心和滞回测试 2/2 通过，连续血量演示符合预期。
 Ubuntu 的滞回运行验证仍待用户确认。
-重新构建后 CTest 应有两个测试程序；使用 `foray_hysteresis_demo` 查看跨周期行为。
+重新构建后 CTest 应包含对应测试程序；历史 P1 滞回演示入口已统一收敛至 `diesel_hysteresis_test`。
 
 已验证的 P0 基线：用户在 Ubuntu 上完成编译，CTest 1/1 通过，五个 demo 场景正常。
-正式开发源码目录为 `D:\ZQU-Foray\foray_decision`，对应 Ubuntu 共享路径
-`/mnt/hgfs/ZQU-Foray/foray_decision`；`foray_decision_v1` 保留为迁移前副本。
-P0 历史构建目录为 `/home/yilon/foray_build/p0`；迁入正式仓库后，
-P1 使用 `/home/yilon/foray_build/p1`；首次迁移需 `cmake --fresh` 重新配置，
-避免复用绑定旧源码路径的缓存。
+历史源码与早期构建目录已统一迁入 `diesel_decision` 仓库与 `~/diesel_build/` 隔离目录体系；
+首次迁入新路径需执行 `cmake --fresh` 重新配置，避免复用绑定旧源码路径的缓存。
 版本通过 Git 分支和提交管理，构建目录不保存源码历史。
 
 ## 快速开始
@@ -305,22 +426,22 @@ Ubuntu 使用独立目录编译，并把本地导航 `dev` 源码路径传入：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-colcon --log-base ~/foray_build/p8/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p8/build --install-base ~/foray_build/p8/install --cmake-args -DFORAY_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=/mnt/hgfs/ZQU-Foray/foray_navigation_dev
-ctest --test-dir ~/foray_build/p8/build/foray_decision --output-on-failure
+colcon --log-base ~/diesel_build/p8/log build --base-paths <diesel_decision 路径> --build-base ~/diesel_build/p8/build --install-base ~/diesel_build/p8/install --cmake-args -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>
+ctest --test-dir ~/diesel_build/p8/build/diesel_decision --output-on-failure
 ```
 
-预期新增 `foray_diesel_backend_test`。启用 ROS 后端需另行将
+预期包含 `diesel_nav_backend_test`（原命名已统一）。启用 ROS 后端需另行将
 `nav_params_file`、`nav_robot_file`、`nav_regions_file` 设为导航库对应文件的绝对路径。
 2026-11-14 用户截图确认 Ubuntu Jazzy p8 构建成功、CTest 7/7 通过，包含
-`foray_diesel_backend_test`。ROS 话题端到端与真实底盘仍未验证。
+`diesel_nav_backend_test`。ROS 话题端到端与真实底盘仍未验证。
 
 下一步先在 Ubuntu 重新执行上面的 p8 `colcon build`（适配器现静态链接进安装节点），
 再在新终端运行隔离域冒烟测试：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-source ~/foray_build/p8/install/setup.bash
-python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/diesel_ros_runtime_test.py
+source ~/diesel_build/p8/install/setup.bash
+python3 <diesel_decision 路径>/test/smoke_diesel_ros_runtime.py
 ```
 
 脚本在本机独立 ROS 域发布自由地图、位姿与原型比赛状态，验证有速度输出且急停后
@@ -346,15 +467,15 @@ python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/diesel_ros_runtime_test.py
 走廊约束或验证实际路径。`main_zone_captured` 当前来自本仓原型 ROS 消息；正式
 裁判系统字段映射、时效校验和真实导航后端仍待联调。该原型不会向实车发送命令。
 
-Ubuntu 已用全新 `~/foray_build/p7` 目录验证 P6 源码；与旧安装环境混用时，
+Ubuntu 已用全新 `~/diesel_build/p7` 目录验证 P6 源码；与旧安装环境混用时，
 先只 source ROS 基础环境，再使用全新构建目录：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-colcon --log-base ~/foray_build/p7/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p7/build --install-base ~/foray_build/p7/install --cmake-args -DFORAY_BUILD_ROS=ON
-ctest --test-dir ~/foray_build/p7/build/foray_decision --output-on-failure
-source ~/foray_build/p7/install/setup.bash
-python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/ros_runtime_test.py
+colcon --log-base ~/diesel_build/p7/log build --base-paths <diesel_decision 路径> --build-base ~/diesel_build/p7/build --install-base ~/diesel_build/p7/install --cmake-args -DDIESEL_BUILD_ROS=ON
+ctest --test-dir ~/diesel_build/p7/build/diesel_decision --output-on-failure
+source ~/diesel_build/p7/install/setup.bash
+python3 <diesel_decision 路径>/test/smoke_ros_runtime.py
 ```
 
 2026-11-07 用户截图确认 CTest 六组全部通过；P7 安装环境的 ROS 冒烟测试尚未执行。
@@ -377,7 +498,7 @@ L5-c 会独立复核这些状态，因此伪造允许某技能的 mask 也不能
 ROS `PrototypeWorld` 同步加入数值常量和两个字段；未知数值按 Unknown 处理。
 当前约定的正式数据路径是“裁判系统模块直接接入上位机 → 上位机解析/校验 → ROS
 业务消息或边界适配器 → 决策快照”，不是由决策器解析裁判底层帧。原型消息仍不是
-`foray_interfaces` 的正式契约，更新后必须重新构建并 source 安装环境。
+`diesel_interfaces` 的正式契约，更新后必须重新构建并 source 安装环境。
 
 本机 ARM GCC 已对核心、生命周期测试与 demo 完成 C++17 严格语法检查；
 2026-11-07 用户截图确认 Ubuntu p5 五组 CTest 全通过，ROS 冒烟测试返回 OK。
@@ -407,7 +528,7 @@ Windows 原生五组 CTest 已全部通过，含实际技能树拒绝后的恢�
 2026-11-01 用户在 Ubuntu 的 p4 构建目录执行 CTest 五组全部通过（0.11 s），
 ROS 冒烟测试返回 OK（1.400 s，对话截图确认）。冒烟测试验证原型通信与正常/异常
 状态切换，故障重试与取消延迟由离线测试覆盖；尚未验证真实导航或电控。
-建议使用 ~/foray_build/p4 的独立 build/install/log，构建参数沿用下面 P3 命令，
+建议使用 ~/diesel_build/p4 的独立 build/install/log，构建参数沿用下面 P3 命令，
 将路径中的 p3 改为 p4；CTest 预期五组，重新 source p4/install/setup.bash 后运行冒烟测试。
 
 ### P3 五技能与 ROS 运行层（原型）
@@ -419,8 +540,8 @@ Retreat 前往配置撤退点并等待血量恢复；Resupply 前往补给点并
 除巡逻外，技能成功后保持完成态，不对同一意图重复发目标；失败仍需切换意图后重试。
 补给与恢复等待均有超时。进入/退出血量阈值及所有点位均为演示配置。
 
-新增 `FORAY_BUILD_ROS=ON`，自动启用技能层。ROS 节点使用 MockNavigation，
-仅验证 ROS 数据闭环，不连接电控、Nav2 或真实机器人。正式 foray_interfaces 契约未齐备，
+ROS 开关（现已更名为 `DIESEL_BUILD_ROS=ON`）自动启用技能层。ROS 节点使用 MockNavigation，
+仅验证 ROS 数据闭环，不连接电控、Nav2 或真实机器人。正式 `diesel_interfaces` 契约未齐备，
 本仓局部定义 `PrototypeWorld` 和 `PrototypeDecision` 消息，只用于原型，不宣称正式跨仓 API。
 状态输入 `/decision/prototype_world`，输出 `/decision/prototype_status`；输入带源时间戳，
 节点同时检查 ROS 源时间年龄与本机单调时钟接收年龄，陈旧/未来/非法消息不能刷新有效状态。
@@ -441,10 +562,10 @@ Ubuntu 首次构建运行（构建、安装、日志均放本地 p3 目录，不
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-colcon --log-base ~/foray_build/p3/log build --base-paths /mnt/hgfs/ZQU-Foray/foray_decision --build-base ~/foray_build/p3/build --install-base ~/foray_build/p3/install --cmake-args -DFORAY_BUILD_ROS=ON
-source ~/foray_build/p3/install/setup.bash
-ctest --test-dir ~/foray_build/p3/build/foray_decision --output-on-failure
-ros2 launch foray_decision decision.launch.py mock_inputs:=true
+colcon --log-base ~/diesel_build/p3/log build --base-paths <diesel_decision 路径> --build-base ~/diesel_build/p3/build --install-base ~/diesel_build/p3/install --cmake-args -DDIESEL_BUILD_ROS=ON
+source ~/diesel_build/p3/install/setup.bash
+ctest --test-dir ~/diesel_build/p3/build/diesel_decision --output-on-failure
+ros2 launch diesel_decision decision.launch.py mock_inputs:=true
 ```
 
 另一个终端 source 相同 ROS 与 install 环境，再运行：
@@ -456,7 +577,7 @@ ros2 topic echo /decision/prototype_status
 单独验证真实 ROS 通信（不要同时运行上述 demo 节点；测试会自启节点）：
 
 ```bash
-python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/ros_runtime_test.py
+python3 <diesel_decision 路径>/test/smoke_ros_runtime.py
 ```
 
 预期离线 CTest 有四个测试程序；ROS 冒烟测试独立运行，检查启动缺数据、五种意图、
@@ -466,8 +587,7 @@ python3 /mnt/hgfs/ZQU-Foray/foray_decision/test/ros_runtime_test.py
 
 ### P2 离线技能执行原型（历史里程碑，当前功能以 P3 为准）
 
-本轮增加可选的 BehaviorTree.CPP 4 技能层（`FORAY_BUILD_SKILLS=ON`），
-默认关闭以保留纯 C++17 决策核心的独立构建。依赖由环境安装，不自动下载。
+本轮增加可选的 BehaviorTree.CPP 4 技能层（现为 `DIESEL_BUILD_SKILLS`；当前仓默认 `AUTO`，显式 `OFF` 保留纯 C++17 决策核心独立构建）。依赖由环境安装，不自动下载。
 实现 `Patrol`：检查导航、选择配置巡逻点、导航、到达后推进下一点。
 XML 使用有限次数重试；导航超时必须先取消并等待终态，才允许重试。
 巡逻命令持续存在时不会重复发送运行中的目标；一轮成功后再前往下一点。
@@ -483,16 +603,16 @@ XML 使用有限次数重试；导航超时必须先取消并等待终态，才�
 本轮使用 `MockNavigation` 注入成功、失败、拒绝、永不完成和取消延迟，不连接硬件。
 导航点显式包含 frame_id、米制 x/y 和弧度 yaw；演示点不代表赛场坐标。
 巡逻点、导航超时和取消超时由构造参数配置；使用传入单调时钟，不在 tick 内休眠。
-XML 文件路径由命令行或调用者传入；部署时安装在 share/foray_decision/behavior_trees。
+XML 文件路径由命令行或调用者传入；部署时安装在 `share/diesel_decision/behavior_trees`（现主行为树收敛为 `sentry_main.xml`）。
 
 在已安装 BehaviorTree.CPP 4 的 Ubuntu ROS 环境中：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-cmake -S /mnt/hgfs/ZQU-Foray/foray_decision -B ~/foray_build/p2 -DFORAY_BUILD_SKILLS=ON
-cmake --build ~/foray_build/p2 -j2
-ctest --test-dir ~/foray_build/p2 --output-on-failure
-~/foray_build/p2/foray_patrol_demo /mnt/hgfs/ZQU-Foray/foray_decision/behavior_trees/patrol.xml
+cmake -S <diesel_decision 路径> -B ~/diesel_build/p2 -DDIESEL_BUILD_SKILLS=ON
+cmake --build ~/diesel_build/p2 -j2
+ctest --test-dir ~/diesel_build/p2 --output-on-failure
+~/diesel_build/p2/diesel_patrol_demo <diesel_decision 路径>/behavior_trees/sentry_main.xml
 ```
 
 若配置报告找不到 behaviortree_cpp，可安装 `sudo apt install ros-jazzy-behaviortree-cpp`
@@ -607,7 +727,7 @@ Decision decide(const WorldSnapshot & world, const ActionMask & mask);
 
 | 方向 | 对象 |
 |---|---|
-| **上游**（本仓依赖谁） | `diesel_interfaces` · `diesel_platform` · `diesel_vision` |
+| **上游**（本仓依赖谁） | `diesel_interfaces` · `diesel_platform` · `diesel_localization` · `diesel_navigation` · `diesel_vision_frontend` · `diesel_vision_backend` |
 | **下游**（谁依赖本仓） | `diesel_robots` · `diesel_ws` |
 
 ## 参考

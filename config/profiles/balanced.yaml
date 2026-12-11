@@ -1,0 +1,19 @@
+# 赛场战术包：稳健控圈（默认推荐，面向 2027 RMUL 3V3 常规对抗）
+# 叠加在 config/decision.yaml 之上，仅覆盖关键战术参数。
+diesel_decision_node:
+  ros__parameters:
+    retreat_enter_hp_ratio: 0.30
+    retreat_exit_hp_ratio: 1.00
+    dynamic_defend_scoring_enabled: true
+    defend_reposition_interval_ms: 2000
+    defend_hurt_reposition_min_ms: 500
+    endgame_time_s: 15
+    short_pursue_max_radius_m: 2.5
+    short_pursue_min_hp_ratio: 0.50
+    short_pursue_min_ammo: 50
+    short_pursue_max_duration_ms: 5000
+    buffer_energy_eco_j: 25
+    buffer_energy_eco_exit_j: 32
+    heat_soft_margin: 40
+    conserve_ammo_threshold: 200
+    tunnel_bypass_default: false

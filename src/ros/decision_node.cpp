@@ -3,6 +3,7 @@
 #include "diesel/decision/mock_navigation.hpp"
 #include "diesel/decision/skill_executor.hpp"
 #include "diesel/decision/state_estimator.hpp"
+#include "diesel/decision/trace_logger.hpp"
 #include "diesel_decision/msg/prototype_decision.hpp"
 #include "diesel_decision/msg/prototype_world.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
@@ -123,10 +124,28 @@ RectZone rect_from_param(const std::vector<double> &v, const char *name)
 } // 匿名命名空间
 
 /// 单线程 2027 RMUL 3V3 原型决策节点；默认模拟导航，可选 diesel 核心适配器。
+///
 /// 话题契约：
 /// - 订阅 `/decision/prototype_world` (`PrototypeWorld`)
 /// - 发布 `/decision/prototype_status` (`PrototypeDecision`，含 4 通道正交意图)
-/// - 启用 diesel 后端时订阅 `map`、`odom`，发布 `cmd_vel`。
+/// - 启用 `backend:=diesel` 时订阅 `map`、`odom`，发布 `cmd_vel`。
+///
+/// 关键 ROS 2 参数契约（完整默认值见 `config/decision.yaml`）：
+/// - `backend` (`string`, 默认 `"mock"`): 导航后端选择（`"mock"` 或
+/// `"diesel"`）。
+/// - `max_state_age_ms` / `max_event_age_ms` / `max_medium_age_ms` /
+///   `max_pose_age_ms` (`int`, 毫秒): 10 Hz / 1 Hz / 3 Hz /
+///   定位分级看门狗上限。
+/// - `buffer_energy_eco_j` / `buffer_energy_eco_exit_j` (`int`, 焦耳):
+///   底盘缓冲能量节能滞回进入与退出阈值（要求 `exit >= enter`）。
+/// - `tunnel_bypass_default` (`bool`, 默认 `false`):
+///   置 `true` 时开局直接绕外路并同步关闭 `DieselNavigationBackend`
+///   隧道强制通行区。
+/// - `dynamic_defend_scoring_enabled` (`bool`, 默认 `true`):
+///   是否启用中央区动态防守评分器；当无实时代价图（如 `mock` 后端）时
+///   `MapCellCost` 默认 fail-closed 并自动回落至静态 `central_defend_points`。
+/// - `trace_log_path` (`string`, 默认 `""`):
+///   JSONL 决策黑匣子输出路径，留空关闭；非空时启动即校验可写性，失败抛出异常。
 class DecisionNode : public rclcpp::Node {
   public:
     DecisionNode() : Node("diesel_decision_node")
@@ -188,22 +207,44 @@ class DecisionNode : public rclcpp::Node {
         policy_.field_width_m = declare_parameter("field_width_m", 8.0);
         policy_.central_zone_radius_m =
             declare_parameter("central_zone_radius_m", 1.2);
-        policy_.endgame_time_s =
-            static_cast<std::uint16_t>(declare_parameter("endgame_time_s", 15));
+        const auto endgame_s = declare_parameter("endgame_time_s", 15);
         policy_.short_pursue_max_radius_m =
             declare_parameter("short_pursue_max_radius_m", 2.5);
         policy_.short_pursue_min_hp_ratio =
             declare_parameter("short_pursue_min_hp_ratio", 0.50);
-        policy_.short_pursue_min_ammo =
-            static_cast<int>(declare_parameter("short_pursue_min_ammo", 50));
-        policy_.short_pursue_max_duration_ms = static_cast<std::uint64_t>(
-            declare_parameter("short_pursue_max_duration_ms", 5000));
-        policy_.buffer_energy_eco_j = static_cast<std::uint16_t>(
-            declare_parameter("buffer_energy_eco_j", 25));
-        policy_.heat_soft_margin = static_cast<std::uint16_t>(
-            declare_parameter("heat_soft_margin", 40));
-        policy_.conserve_ammo_threshold =
-            static_cast<int>(declare_parameter("conserve_ammo_threshold", 200));
+        const auto pursue_min_ammo =
+            declare_parameter("short_pursue_min_ammo", 50);
+        const auto pursue_max_ms =
+            declare_parameter("short_pursue_max_duration_ms", 5000);
+        const auto eco_enter = declare_parameter("buffer_energy_eco_j", 25);
+        const auto eco_exit = declare_parameter("buffer_energy_eco_exit_j", 32);
+        const auto heat_margin = declare_parameter("heat_soft_margin", 40);
+        const auto conserve_ammo =
+            declare_parameter("conserve_ammo_threshold", 200);
+        if (!std::isfinite(policy_.field_length_m) ||
+            policy_.field_length_m <= 0.0 ||
+            !std::isfinite(policy_.field_width_m) ||
+            policy_.field_width_m <= 0.0 ||
+            !std::isfinite(policy_.central_zone_radius_m) ||
+            policy_.central_zone_radius_m <= 0.0 ||
+            !std::isfinite(policy_.short_pursue_max_radius_m) ||
+            policy_.short_pursue_max_radius_m <= 0.0 ||
+            !std::isfinite(policy_.short_pursue_min_hp_ratio) ||
+            policy_.short_pursue_min_hp_ratio < 0.0 ||
+            policy_.short_pursue_min_hp_ratio > 1.0 || endgame_s < 0 ||
+            pursue_min_ammo < 0 || pursue_max_ms <= 0 || eco_enter < 0 ||
+            eco_exit < eco_enter || heat_margin < 0 || conserve_ammo < 0) {
+            throw std::invalid_argument(
+                "invalid tactical or threshold parameters");
+        }
+        policy_.endgame_time_s = static_cast<std::uint16_t>(endgame_s);
+        policy_.short_pursue_min_ammo = static_cast<int>(pursue_min_ammo);
+        policy_.short_pursue_max_duration_ms =
+            static_cast<std::uint64_t>(pursue_max_ms);
+        policy_.buffer_energy_eco_j = static_cast<std::uint16_t>(eco_enter);
+        policy_.buffer_energy_eco_exit_j = static_cast<std::uint16_t>(eco_exit);
+        policy_.heat_soft_margin = static_cast<std::uint16_t>(heat_margin);
+        policy_.conserve_ammo_threshold = static_cast<int>(conserve_ammo);
 
         policy_.ally_tunnel_corridor = rect_from_param(
             declare_parameter<std::vector<double>>("ally_tunnel_corridor",
@@ -211,7 +252,7 @@ class DecisionNode : public rclcpp::Node {
             "ally_tunnel_corridor");
         policy_.enemy_supply_forbidden = rect_from_param(
             declare_parameter<std::vector<double>>("enemy_supply_forbidden",
-                                                   {9.50, 0.00, 12.00, 2.50}),
+                                                   {9.50, 0.00, 12.00, 2.00}),
             "enemy_supply_forbidden");
 
         const auto retries = declare_parameter("failure_max_retries", 2);
@@ -221,6 +262,8 @@ class DecisionNode : public rclcpp::Node {
         const auto window_ms = declare_parameter("failure_window_ms", 20000);
         const auto bypass_after =
             declare_parameter("tunnel_bypass_after_failures", 2);
+        tunnel_bypass_default_ =
+            declare_parameter("tunnel_bypass_default", false);
         if (retries < 0 || cooldown <= 0 || max_cooldown < cooldown ||
             window_ms <= 0 || bypass_after < 0) {
             throw std::invalid_argument("invalid failure recovery parameters");
@@ -245,9 +288,16 @@ class DecisionNode : public rclcpp::Node {
             static_cast<std::uint64_t>(defend_interval);
         config.defend_hurt_reposition_min_ms =
             static_cast<std::uint64_t>(defend_hurt_min);
+        config.dynamic_defend_scoring_enabled =
+            declare_parameter("dynamic_defend_scoring_enabled", true);
         config.target_max_age_ms = policy_.max_pose_age_ms;
         config.pursuit_replan_distance_m =
             declare_parameter("pursuit_replan_distance_m", 0.5);
+        if (!std::isfinite(config.pursuit_replan_distance_m) ||
+            config.pursuit_replan_distance_m <= 0.0) {
+            throw std::invalid_argument(
+                "pursuit_replan_distance_m must be positive");
+        }
 
         auto pose = [&config](const std::vector<double> &v) {
             if (v.size() != 3) {
@@ -269,7 +319,7 @@ class DecisionNode : public rclcpp::Node {
                 pose({points[i], points[i + 1], points[i + 2]}));
         }
         config.retreat_point = pose(declare_parameter<std::vector<double>>(
-            "retreat_point", {0.8, 7.2, 0.0}));
+            "retreat_point", {1.25, 6.75, 0.0}));
         const auto opening = declare_parameter<std::vector<double>>(
             "opening_route", std::vector<double>{});
         if ((policy_.opening_enabled || !opening.empty()) &&
@@ -319,6 +369,7 @@ class DecisionNode : public rclcpp::Node {
                     "invalid diesel navigation configuration: " + nav_error);
             }
             diesel_navigation_.set_pose_max_age_ms(policy_.max_pose_age_ms);
+            diesel_navigation_.set_tunnel_enabled(!tunnel_bypass_default_);
             velocity_pub_ =
                 create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
             const auto map_qos =
@@ -403,6 +454,20 @@ class DecisionNode : public rclcpp::Node {
                 });
         }
 #endif
+
+        const auto trace_path =
+            declare_parameter<std::string>("trace_log_path", "");
+        if (!trace_path.empty() && !trace_logger_.open(trace_path)) {
+            throw std::invalid_argument("unable to open trace_log_path: " +
+                                        trace_path);
+        }
+        if (config.dynamic_defend_scoring_enabled && backend == "mock") {
+            RCLCPP_WARN(
+                get_logger(),
+                "dynamic_defend_scoring_enabled=true with mock backend (no "
+                "costmap): scorer will fail-closed and fall back to static "
+                "central_defend_points");
+        }
 
         const auto default_tree =
             ament_index_cpp::get_package_share_directory("diesel_decision") +
@@ -617,9 +682,16 @@ class DecisionNode : public rclcpp::Node {
             }
             prev_life_state_ = world.robot_life_state;
         }
-        state_.tunnel_bypass_active = recovery_.should_bypass_tunnel();
+        state_.tunnel_bypass_active =
+            tunnel_bypass_default_ || recovery_.should_bypass_tunnel();
+#ifdef DIESEL_HAS_NAV_ENGINE
+        if (use_diesel_) {
+            diesel_navigation_.set_tunnel_enabled(!state_.tunnel_bypass_active);
+        }
+#endif
 
         const auto decision = run_decision(world, now_ms, state_, policy_);
+        const auto mask = compute_action_mask(world, state_, now_ms, policy_);
         const auto dispatch = recovery_.filter(decision, now_ms);
         const auto execution = executor_->tick(dispatch, world, now_ms);
 #ifdef DIESEL_HAS_NAV_ENGINE
@@ -633,6 +705,23 @@ class DecisionNode : public rclcpp::Node {
         }
 #endif
         recovery_.observe(execution, now_ms);
+
+        if (trace_logger_.is_open()) {
+            DecisionTraceEntry entry;
+            entry.now_ms = now_ms;
+            entry.world_stamp_ms = world.timestamp_ms;
+            entry.central_zone_stamp_ms = world.central_zone.timestamp_ms;
+            entry.pose_stamp_ms = world.pose_timestamp_ms;
+            entry.world = world;
+            entry.mask = mask;
+            entry.candidate = decision;
+            entry.dispatched = dispatch;
+            entry.state = state_;
+            entry.execution_phase = phase_text(execution.phase);
+            entry.execution_detail = execution.detail;
+            entry.skill_failures = recovery_.failures(decision.skill);
+            trace_logger_.write(entry);
+        }
 
         PrototypeDecisionMsg output;
         output.header.stamp = ros_now;
@@ -671,6 +760,8 @@ class DecisionNode : public rclcpp::Node {
     DecisionConfig policy_;
     DecisionState state_;
     FailureRecovery recovery_;
+    DecisionTraceLogger trace_logger_;
+    bool tunnel_bypass_default_ = false;
     RobotLifeState prev_life_state_ = RobotLifeState::Unknown;
     PrototypeWorldMsg latest_;
     bool received_ = false;

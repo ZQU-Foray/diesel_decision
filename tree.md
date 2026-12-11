@@ -17,12 +17,19 @@
 ├── CMakeLists.txt           离线构建、可选技能层、BT 导出目标探测与 ament 导出
 ├── package.xml              ROS 2/colcon 包元数据（diesel_decision，Apache-2.0）
 ├── msg/                     本仓局部消息，含原型比赛阶段、生命状态与 2027 裁判分通道观测
-├── config/decision.yaml     模拟运行参数与红方标准地图点位
-├── launch/decision.launch.py ROS 原型装配，可选模拟状态输入
-├── scripts/mock_world.py    循环演示当前意图的 ROS 状态发布器（diesel_mock_world）
+├── config/
+│   ├── decision.yaml        基础模拟运行参数与红方标准地图点位
+│   └── profiles/            赛场战术包叠加配置（balanced / aggressive / no_tunnel）
+├── launch/decision.launch.py ROS 原型装配，支持 profile 战术包与可选模拟状态输入
+├── scripts/
+│   ├── mock_world.py        循环演示当前意图的 ROS 状态发布器（diesel_mock_world）
+│   └── analyze_trace.py     纯 Python 标准库 JSONL 黑匣子中文复盘脚本
 ├── include/diesel/decision/
 │   ├── types.hpp            内部快照、2027 裁判分通道观测、4 通道意图、mask、原因与参数
 │   ├── state_estimator.hpp  红蓝自动镜像、复活虚弱推导、中央区进度与受击 DPS 估计器
+│   ├── defend_point_scorer.hpp 中央区动态候选点评分器与 CostQuery 地图代价抽象
+│   ├── battle_sim.hpp       2027 RMUL 3V3 轻量 2D 对局仿真与蒙特卡洛基线接口
+│   ├── trace_logger.hpp     结构化 JSONL 决策黑匣子记录与序列化接口
 │   ├── decision.hpp         三层函数与组合入口声明
 │   ├── navigation.hpp       非阻塞导航契约与坐标单位
 │   ├── mock_navigation.hpp  模拟导航反馈接口
@@ -36,6 +43,9 @@
 │   ├── tactical_layer.cpp   L5-a：统一 6 态动态效用评分与 4 通道正交意图生成
 │   ├── safety_gate.cpp      L5-c：基础安全、生命周期与 4 通道硬安全钳位复核
 │   ├── state_estimator.cpp  2027 态势估计器：红蓝镜像、虚弱/进度/受击压力推导
+│   ├── defend_point_scorer.cpp 中央区动态候选点评分：障碍过滤、42mm 切向躲弹与滞回
+│   ├── battle_sim.cpp       2027 RMUL 3V3 轻量 2D 仿真引擎、故障注入与安全不变量核验
+│   ├── trace_logger.cpp     单线程 JSONL 决策黑匣子序列化与文件写入
 │   ├── decision_engine.cpp  无状态三层调用顺序
 │   ├── hysteresis.cpp       有状态锁存编排（滞回/虚弱回满/开局/短距前压计时）
 │   ├── mock_navigation.cpp  可控时延、失败与取消反馈
@@ -46,19 +56,27 @@
 ├── examples/
 │   ├── decision_demo.cpp    常规、异常与生命周期场景的意图/原因示例
 │   ├── hysteresis_demo.cpp  连续血量变化的撤退锁定演示
-│   └── patrol_demo.cpp      从巡逻到低血量取消的模拟演示
+│   ├── patrol_demo.cpp      从巡逻到低血量取消的模拟演示
+│   ├── battle_sim_cli.cpp   2027 轻量对局仿真批量蒙特卡洛基线 CLI
+│   └── real_map_demo.cpp    官方 RMUL 2027 STEP 地图 4 场景全链路闭环中文诊断 CLI
 ├── test/
 │   ├── decision_test.cpp    原因、生命周期权限与安全门绕过测试
 │   ├── state_estimator_test.cpp 红蓝镜像、虚弱推导、中央区进度与受击 DPS 测试
+│   ├── defend_point_scorer_test.cpp 动态防守点障碍过滤、42mm 切向规避与蓝方镜像测试
+│   ├── battle_sim_test.cpp  2027 轻仿真可复现性、红蓝对称性、故障注入与蒙特卡洛回归测试
+│   ├── trace_logger_test.cpp JSONL 转义、NaN 安全序列化与仿真逐帧回放一致性测试
 │   ├── hysteresis_test.cpp  滞回边界、生命周期重置与状态隔离测试
 │   ├── patrol_test.cpp      导航反馈、有限重试、取消与调度测试
 │   ├── failure_recovery_test.cpp 滑动窗自愈、指数退避、绕外路与取消屏障测试
 │   ├── all_skills_test.cpp  当前技能、目标失效与虚弱/撤退恢复测试
 │   ├── opening_capture_test.cpp 开局优先级、路线、占领等待、断点续行与中断测试
 │   ├── central_zone_test.cpp 中央区防守、失控回占、观测时效与取消测试
-│   ├── diesel_backend_test.cpp 地图、速度、取消与位姿过期测试
+│   ├── diesel_backend_test.cpp 地图、动态障碍、隧道开关、膨胀查询、速度、取消与位姿过期测试
+│   ├── real_map_scenarios.hpp 官方 2.5 cm rmul_2027.pgm 全链路 4 场景闭环运行器
+│   ├── real_map_integration_test.cpp 真实 STEP 地图红/蓝穿隧道、堵洞绕外路与动态防守避障闭环测试
 │   ├── smoke_diesel_ros_runtime.py 隔离 ROS 域的导航速度与急停闭环冒烟
-│   └── smoke_ros_runtime.py Ubuntu 安装环境中的 ROS 消息链路冒烟
+│   ├── smoke_ros_runtime.py Ubuntu 安装环境中的 ROS 消息链路冒烟
+│   └── test_analyze_trace.py 黑匣子中文复盘脚本纯 Python pytest 单测
 └── .github/
     └── workflows/
         ├── ci.yml           复制自组织 CI 模板
@@ -69,7 +87,7 @@
 > P3/M1 提供可选 ROS 原型节点；尚无真实 Nav2 或 MCU 执行适配器。
 
 2026-12-06 全仓同步组织 `diesel_*` 命名规范：合并 `origin/dev`（`490fde0`）同步 `.diesel-layer`，
-将头文件目录由 `include/foray_decision/` 迁至 `include/diesel/decision/`、命名空间迁至 `diesel::decision`、
+将头文件目录由旧命名目录迁至 `include/diesel/decision/`、命名空间迁至 `diesel::decision`、
 ROS 包名与节点迁至 `diesel_decision` / `diesel_decision_node` / `diesel_mock_world`，并将两个 ROS 冒烟脚本
 重命名为 `test/smoke_ros_runtime.py` 与 `test/smoke_diesel_ros_runtime.py` 以避免触发无 ROS 环境的 `pytest`。
 
@@ -96,7 +114,7 @@ P10 新增两个中央区 XML 与独立测试；`types.hpp` 和 `PrototypeWorld.
 真实裁判数据和实车执行不在这些测试范围内。
 2026-11-18 在 README 和 integration.md 记录中央区留守与对敌输出的接口草案；
 尚无自瞄相关源文件或新目录。
-同日克隆并审阅外部 `foray_auto_aim` dev；本仓目录结构未改变。
+同日克隆并审阅外部 `diesel_vision_backend`（原自瞄仓）dev；本仓目录结构未改变。
 同日按当前 `diesel_platform` dev 更正旧平台副本造成的依赖名误判；本仓无代码变动。
 同日用户 Ubuntu 截图确认自瞄后端 13 组 CTest 通过；本仓目录未变。
 

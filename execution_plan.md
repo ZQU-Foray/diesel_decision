@@ -2,13 +2,13 @@
 
 ## 目的与范围
 
-本计划把哨兵决策器从现有原型推进到可验证的系统闭环。工作以 ZQU-Foray 算法组各仓库 `dev` 分支为开发基线，具体依赖版本由 workspace 元仓清单锁定。用户确认仓库近期统一改名，后续正式仓名使用 `diesel_*`；历史文档和本机目录可能仍保留 `foray_*` 名称。用户确认的依赖映射为：[`diesel_platform`](https://github.com/ZQU-Foray/diesel_platform/tree/dev) 提供 platform 与通信协议，[`diesel_localization`](https://github.com/ZQU-Foray/diesel_localization/tree/dev) 提供定位，[`diesel_navigation`](https://github.com/ZQU-Foray/diesel_navigation/tree/dev) 提供导航，[`diesel_vision_backend`](https://github.com/ZQU-Foray/diesel_vision_backend/tree/dev) 提供视觉后端，[`diesel_simulation`](https://github.com/ZQU-Foray/diesel_simulation/tree/dev) 提供仿真。接口契约仓、决策仓、装配仓和 workspace 元仓也按当前 `diesel_*` 命名核实，旧 checkout 名不作为仓库身份依据。具体包名、构建入口和接口仍需从对应 `dev` 源码核对。
+本计划把哨兵决策器从现有原型推进到可验证的系统闭环。工作以 ZQU-Foray 算法组各仓库 `dev` 分支为开发基线，具体依赖版本由 workspace 元仓清单锁定。用户确认仓库近期统一改名，后续正式仓名使用 `diesel_*`；历史文档和本机目录可能仍保留旧代命名。用户确认的依赖映射为：[`diesel_platform`](https://github.com/ZQU-Foray/diesel_platform/tree/dev) 提供 platform 与通信协议，[`diesel_localization`](https://github.com/ZQU-Foray/diesel_localization/tree/dev) 提供定位，[`diesel_navigation`](https://github.com/ZQU-Foray/diesel_navigation/tree/dev) 提供导航，[`diesel_vision_backend`](https://github.com/ZQU-Foray/diesel_vision_backend/tree/dev) 提供视觉后端，[`diesel_simulation`](https://github.com/ZQU-Foray/diesel_simulation/tree/dev) 提供仿真。接口契约仓、决策仓、装配仓和 workspace 元仓也按当前 `diesel_*` 命名核实，旧 checkout 名不作为仓库身份依据。具体包名、构建入口和接口仍需从对应 `dev` 源码核对。
 
 上述是计划编排依据。进入接口联调前，逐仓从 `dev` 分支核实 README、构建入口、ROS 接口、上游依赖和当前可运行测试，并记录分支提交 SHA；未从源码核实的细节保持待确认。
 
 ## 执行规则
 
-每个阶段都维护需求、实现、验证和证据四项记录。阶段验收需包含复现命令、环境/依赖版本、测试结果、日志或 rosbag、已知缺口和负责人。阶段未通过时，缺陷转为可复现用例并回到本阶段，不把后续阶段的成功当作本阶段验收。所有跨仓功能通过 `foray_ws` 的固定版本组合做集成验证。
+每个阶段都维护需求、实现、验证和证据四项记录。阶段验收需包含复现命令、环境/依赖版本、测试结果、日志或 rosbag、已知缺口和负责人。阶段未通过时，缺陷转为可复现用例并回到本阶段，不把后续阶段的成功当作本阶段验收。所有跨仓功能通过 `diesel_ws` 的固定版本组合做集成验证。
 
 每次决策至少记录输入快照及各字段源时间、模型/规则版本、候选意图、mask、安全门结果、最终意图、执行器状态与原因。时间戳按源时钟和本机接收单调时钟分别记录。
 
@@ -20,9 +20,9 @@
 
 验收：干净工作区可按文档构建；记录每个仓 SHA、构建命令、测试命令和失败项；能启动最小仿真或明确记录仿真未就绪原因。
 
-2026-12-02 本机盘点：`diesel_platform` dev `58e617f`，旧名 `foray_interfaces` dev `5973436`，旧名 `foray_localization` dev `614f655`，旧名 `foray_navigation_dev` dev `66c2e5a`，旧名 `foray_auto_aim` dev `b97bed6` 均在本机且工作区干净。已核实 remote：导航 checkout 指向 `https://github.com/ZQU-Foray/foray_navigation.git`，定位仍指向 `foray_localization.git`，视觉仍指向 `foray_auto_aim.git`，接口仍指向 `foray_interfaces.git`。platform remote 已是 `diesel_platform.git`。用户指出后续仓名统一为 diesel，因此旧名仓的迁移/重命名尚未反映到这些 remote；不要将旧仓快照当作指定 diesel 仓的当前源码。未发现 `diesel_simulation` 或 workspace 元仓本机 checkout。
+2026-12-02 本机盘点：`diesel_platform` dev `58e617f`，旧代接口仓 dev `5973436`，旧代定位仓 dev `614f655`，旧代导航 dev `66c2e5a`，旧代自瞄仓 dev `b97bed6` 均在本机且工作区干净。已核实 remote：旧名定位、导航、自瞄与接口 checkout 仍指向改名前的历史仓库 URL；platform remote 已是 `diesel_platform.git`。用户指出后续仓名统一为 `diesel_*`，因此旧名仓的迁移/重命名尚未反映到这些 remote；不要将旧仓快照当作指定 diesel 仓的当前源码。未发现 `diesel_simulation` 或 workspace 元仓本机 checkout。
 
-源码核对摘要：`diesel_platform/README.md` 表明核心库无 ROS 依赖，USB CDC/RoboLink 链路未与 MCU 实机联调，README 中接口契约依赖写为 `diesel_interfaces`。本机旧名 `foray_interfaces/README.md` 则称仓库初始化，决策层接口待冻结、裁判消息待迁入，链路协议存在 lower_link 与 RoboLink 两份候选稿。`foray_localization/README.md` 给出 Humble colcon 构建与 localization.launch.py 入口，定位精度验收计划指向仿真及实车录制包。旧导航仓 README 显示核心可独立 CMake 构建，ROS 接线、定位 TF、视觉动态障碍和装配根尚待完成。旧视觉仓 README 显示它是后端库，尚不负责敌我识别，消费坐标需上游转换到统一坐标系。仿真源码尚未本机核验。
+源码核对摘要：`diesel_platform/README.md` 表明核心库无 ROS 依赖，USB CDC/RoboLink 链路未与 MCU 实机联调，README 中接口契约依赖写为 `diesel_interfaces`。旧代接口仓 README 则称仓库初始化，决策层接口待冻结、裁判消息待迁入，链路协议存在 lower_link 与 RoboLink 两份候选稿。旧代定位仓 README 给出 Humble colcon 构建与 localization.launch.py 入口，定位精度验收计划指向仿真及实车录制包。旧导航仓 README 显示核心可独立 CMake 构建，ROS 接线、定位 TF、视觉动态障碍和装配根尚待完成。旧视觉仓 README 显示它是后端库，尚不负责敌我识别，消费坐标需上游转换到统一坐标系。仿真源码尚未本机核验。
 
 ### 阶段 1：需求与接口契约
 
@@ -50,7 +50,7 @@
 
 ### 阶段 5：视觉与态势接入
 
-核实 `foray_vision` 输出和 platform/自瞄依赖，形成目标身份、敌我确认、跟踪/丢失、置信度、健康度及源时间戳契约。验证相机/世界/map 坐标变换和不确定度。先接观察与目标偏好，再评估短时机动是否有必要。
+核实 `diesel_vision_frontend` / `diesel_vision_backend` 输出和 platform/自瞄依赖，形成目标身份、敌我确认、跟踪/丢失、置信度、健康度及源时间戳契约。验证相机/世界/map 坐标变换和不确定度。先接观察与目标偏好，再评估短时机动是否有必要。
 
 验收：视频或 rosbag 可重放；敌我未知、目标丢失、过期、跳变、坐标不可变换和视觉节点故障都有预期行为；留守中央区时感知/自瞄链路可独立运行，导航追击不隐式授权发射。
 
@@ -86,7 +86,7 @@
 
 当前可用于提案的 `dev` pins：`diesel_interfaces` `752f8a4`、`diesel_platform` `467e9d1`、`diesel_localization` `7f4d81a`、`diesel_navigation` `66c2e5a`、`diesel_vision_backend` `b97bed6`、`diesel_simulation` `33f692b`、`diesel_decision` `490fde0`。其中 workspace `.repos` 已 pin 的 `diesel_platform` `58e617f` 与远端 dev 不同；应在 workspace PR 中同步 `.repos` 与 `VERSIONS.md`，经维护者评审后采用。`diesel_ws` README 明确仿真是独立工作区，且自研 `.repos` 当前只收入 interfaces/platform/vision frontend/backend。它还没有 localization/navigation/simulation/decision/robots 的锁定项，所以此刻不能宣称已有整机可复现 workspace。
 
-接口/运行入口现状：`diesel_interfaces` README/plan 仍把 `WorldSnapshot`、`ActionMask`、`Decision` 标为待冻结，裁判消息待迁入；视觉 v0.1 草案已有生成消息。`diesel_platform` 是可独立 CMake 构建的 C++ 核心库，候选 USB CDC/RoboLink 链路虽离线测试通过但未与 MCU 实机联调。`diesel_localization` 是 Humble colcon 工作区，入口 `diesel_localization_bringup localization.launch.py`，地图 manifest 必填；定位以 PointCloud2 输入并输出 LocalizationState/TF，精度要在 bag 与仿真验收。`diesel_navigation` 核心是 ROS 无关 CMake 库，ROS adapter 可选且 README 明确尚未接 diesel_localization TF、diesel_vision 动态障碍和 diesel_robots 装配；ROS 层当前列出 map+odom+goal_pose→cmd_vel。`diesel_vision_backend` 是后端库，输入前端 Observation，自己做跟踪/融合/瞄准；不含检测/PnP，不负责敌我识别，不提供视觉 ROS 节点，敌我身份和稳定坐标须由装配/态势层补齐。`diesel_decision` dev 目前 README 标初始化状态、尚无代码。
+接口/运行入口现状：`diesel_interfaces` README/plan 仍把 `WorldSnapshot`、`ActionMask`、`Decision` 标为待冻结，裁判消息待迁入；视觉 v0.1 草案已有生成消息。`diesel_platform` 是可独立 CMake 构建的 C++ 核心库，候选 USB CDC/RoboLink 链路虽离线测试通过但未与 MCU 实机联调。`diesel_localization` 是 Humble colcon 工作区，入口 `diesel_localization_bringup localization.launch.py`，地图 manifest 必填；定位以 PointCloud2 输入并输出 LocalizationState/TF，精度要在 bag 与仿真验收。`diesel_navigation` 核心是 ROS 无关 CMake 库，ROS adapter 可选且 README 明确尚未接 diesel_localization TF、视觉模块动态障碍和 diesel_robots 装配；ROS 层当前列出 map+odom+goal_pose→cmd_vel。`diesel_vision_backend` 是后端库，输入前端 Observation，自己做跟踪/融合/瞄准；不含检测/PnP，不负责敌我识别，不提供视觉 ROS 节点，敌我身份和稳定坐标须由装配/态势层补齐。`diesel_decision` dev 目前 README 标初始化状态、尚无代码。
 
 顺序调整：先完成 workspace owner 可评审的 dev pin 提案和接口 owner 对齐，再做接口矩阵；在 `diesel_interfaces` 冻结决策/裁判字段前，不新增会固化内部原型字段的跨仓 ROS 适配。
 
@@ -100,10 +100,10 @@
 
 ### 阶段 0 远端基线核验（2026-12-02）
 
-只读查询确认各仓默认分支为 `main`，集成按用户要求固定 `dev`。远端提交如下：`diesel_navigation` dev `66c2e5a25b8998a2f961fa9389a8605ee6a146fa`；`diesel_vision_backend` dev `b97bed6c90e830ed6f4f988389621de976476255`；`diesel_simulation` dev `33f692bcaec74770b67d7b09fb5e13de73a3b67b`；`diesel_localization` dev `7f4d81ac268ef4f6a11e1681a426fe09b32f8a9d`；`diesel_platform` dev `467e9d10b049cc506ade0f146c572fb35c3fb13e`；`diesel_interfaces` dev `752f8a4d420477504ffcdcece9a67d706ebde1ab`；`diesel_ws` dev `71042b6653bb8fa6f18bfc8e290eae26ad9b149a`。历史 `foray_ws` 与 `diesel_ws` 当前 dev/main refs 相同。导航、视觉旧名 checkout 的 HEAD 与新仓 dev 完全一致；定位、platform 旧名 checkout 落后于新仓 dev。`diesel_simulation`、`diesel_interfaces`、`diesel_ws` 尚无本机 checkout，后续按这些 SHA 读取源码与构建。
+只读查询确认各仓默认分支为 `main`，集成按用户要求固定 `dev`。远端提交如下：`diesel_navigation` dev `66c2e5a25b8998a2f961fa9389a8605ee6a146fa`；`diesel_vision_backend` dev `b97bed6c90e830ed6f4f988389621de976476255`；`diesel_simulation` dev `33f692bcaec74770b67d7b09fb5e13de73a3b67b`；`diesel_localization` dev `7f4d81ac268ef4f6a11e1681a426fe09b32f8a9d`；`diesel_platform` dev `467e9d10b049cc506ade0f146c572fb35c3fb13e`；`diesel_interfaces` dev `752f8a4d420477504ffcdcece9a67d706ebde1ab`；`diesel_ws` dev `71042b6653bb8fa6f18bfc8e290eae26ad9b149a`。历史工作空间元仓与 `diesel_ws` 当时 refs 相同。导航、视觉旧名 checkout 的 HEAD 与新仓 dev 完全一致；定位、platform 旧名 checkout 落后于新仓 dev。`diesel_simulation`、`diesel_interfaces`、`diesel_ws` 尚无本机 checkout，后续按这些 SHA 读取源码与构建。
 
-- 阶段 0：已核对可用本机旧名快照的 README、分支、SHA 和 remote；多个 remote 仍指向 foray 旧仓，未能证明对应当前 diesel 仓。待取得/核对正式 diesel remotes、simulation 与 workspace 清单。
-- 阶段 1：本机旧名 `foray_interfaces` 初始化中且 platform 协议有并行候选稿；需先核对当前 `diesel_interfaces` 与 `diesel_platform` 的契约状态，再升级 `integration.md` 为逐字段契约表并评审。
+- 阶段 0：已核对可用本机旧名快照的 README、分支、SHA 和 remote；多个 remote 仍指向旧命名仓库，未能证明对应当前 diesel 仓。待取得/核对正式 diesel remotes、simulation 与 workspace 清单。
+- 阶段 1：本机旧代接口仓初始化中且 platform 协议有并行候选稿；需先核对当前 `diesel_interfaces` 与 `diesel_platform` 的契约状态，再升级 `integration.md` 为逐字段契约表并评审。
 - 阶段 2：本仓已有 C++/ROS 原型测试，需统一场景回放格式与基线指标。
 - 阶段 3–5：存在部分原型和独立模块，真实裁判、导航、视觉消息链路仍须联合构建和运行验收。
 - 阶段 6：仿真入口与当前集成状态待核对 [`diesel_simulation`](https://github.com/ZQU-Foray/diesel_simulation/tree/dev)，本机未找到 checkout。

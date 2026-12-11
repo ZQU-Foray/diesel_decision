@@ -19,7 +19,7 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/jazzy/setup.bash
-          cmake -S . -B /tmp/diesel-skills-build -DDIESEL_BUILD_SKILLS=ON
+          cmake -S . -B /tmp/diesel-skills-build -DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_SKILLS=ON
           cmake --build /tmp/diesel-skills-build -j2
       - name: 运行全部离线测试
         shell: bash

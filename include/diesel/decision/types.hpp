@@ -481,8 +481,10 @@ struct DecisionConfig {
     // 红方视角己方上隧道包围盒（来源
     // diesel_navigation/config/rmul_2027.regions.txt）。
     RectZone ally_tunnel_corridor{3.00, 7.05, 4.00, 7.87};
-    // 红方视角对方补给禁区硬围栏（赛规 R45 第 59 页，坐标待实图精标）。
-    RectZone enemy_supply_forbidden{9.50, 0.00, 12.00, 2.50};
+    // 红方视角对方补给禁区硬围栏（赛规 R45 第 59 页；来源
+    // RMUL2027_3V3_V1.0.0.stp 红补给区 [0.0, 2.5] x [6.0, 8.0] 的 180°
+    // 中心对称镜像）。
+    RectZone enemy_supply_forbidden{9.50, 0.00, 12.00, 2.00};
 
     // 2027 3V3 战术调制与安全红线参数。
     std::uint16_t endgame_time_s = 15; // 300 s 残局最后 15 s 优先拼控区。
@@ -492,8 +494,10 @@ struct DecisionConfig {
     double short_pursue_min_hp_ratio = 0.50;    // 短距前压最低血量比例。
     int short_pursue_min_ammo = 50;             // 短距前压最低允许发弹量。
     std::uint64_t short_pursue_max_duration_ms = 5000; // 单次短距前压上限。
-    // 缓冲能量上限 60 J，低于 25 J 切节能防断电 5 s（赛规 §3.3.1.4 第 32 页）。
+    // 缓冲能量上限 60 J，低于进入阈值切节能防断电 5 s，回升至退出阈值再释放
+    // 滞回（赛规 §3.3.1.4 第 32 页；收窄滞回带避免受压时过久关闭小陀螺）。
     std::uint16_t buffer_energy_eco_j = 25;
+    std::uint16_t buffer_energy_eco_exit_j = 32;
     // 热量上限 260，留 40 余量（220 软停火）防锁枪与 360 永锁（§3.3.1.3）。
     std::uint16_t heat_soft_margin = 40;
     // 允许发弹量低于 200 切节流点射（初始 750，赛规表 3-5 第 21 页）。
@@ -508,6 +512,8 @@ struct DecisionState {
     bool tunnel_bypass_active = false;     // 穿隧道连续受阻后降级绕外路标志。
     bool short_pursue_active = false;
     std::uint64_t short_pursue_started_ms = 0;
+    bool eco_save_active =
+        false; // 底盘缓冲能量滞回锁存（<25 J 进，>=32 J 出）。
 };
 
 } // 命名空间 diesel::decision

@@ -160,35 +160,43 @@ void StateEstimator::update_lifecycle(WorldSnapshot &world,
             weakness_latched_ = false;
         }
     } else {
-        if (hw.max_hp > 0) {
-            world.hp_ratio = static_cast<double>(hw.current_hp) /
-                             static_cast<double>(hw.max_hp);
-        }
-        if (hw.current_hp == 0) {
+        if (hw.current_hp == 0 ||
+            world.robot_life_state == RobotLifeState::Dead) {
+            // 若显式上报 Dead（例如高频状态先于 10 Hz 0x0201 感知到阵亡），
+            // 必须 fail-closed 保持 Dead 且归零血量比，严禁被滞后非零 HP 覆写成
+            // Alive。
             seen_dead_ = true;
             weakness_latched_ = false;
             world.robot_life_state = RobotLifeState::Dead;
-        } else if (seen_dead_) {
-            // 赛规 §3.3.2.2：战亡读条结束后血量恢复至 20% 并进入虚弱+30s无敌。
-            seen_dead_ = false;
-            weakness_latched_ = true;
-            weakness_started_ms_ = now_ms;
-            world.robot_life_state = RobotLifeState::Weak;
-        } else if (weakness_latched_) {
-            // 检测到己方补给区交互卡（0x0209 bit
-            // 0）且发射机构解锁（或零弹）解除虚弱。
-            const bool unlocked = hw.shooter_power_on || world.ammo == 0;
-            if (rfid_fresh && hw.rfid_ally_supply && unlocked) {
-                weakness_latched_ = false;
-                world.robot_life_state = RobotLifeState::Alive;
-            } else {
-                world.robot_life_state = RobotLifeState::Weak;
-            }
-        } else if (world.robot_life_state == RobotLifeState::Weak) {
-            weakness_latched_ = true;
-            weakness_started_ms_ = now_ms;
+            world.hp_ratio = 0.0;
         } else {
-            world.robot_life_state = RobotLifeState::Alive;
+            if (hw.max_hp > 0) {
+                world.hp_ratio = static_cast<double>(hw.current_hp) /
+                                 static_cast<double>(hw.max_hp);
+            }
+            if (seen_dead_) {
+                // 赛规 §3.3.2.2：战亡读条结束后血量恢复至 20%
+                // 并进入虚弱+30s无敌。
+                seen_dead_ = false;
+                weakness_latched_ = true;
+                weakness_started_ms_ = now_ms;
+                world.robot_life_state = RobotLifeState::Weak;
+            } else if (weakness_latched_) {
+                // 检测到己方补给区交互卡（0x0209 bit
+                // 0）且发射机构解锁（或零弹）解除虚弱。
+                const bool unlocked = hw.shooter_power_on || world.ammo == 0;
+                if (rfid_fresh && hw.rfid_ally_supply && unlocked) {
+                    weakness_latched_ = false;
+                    world.robot_life_state = RobotLifeState::Alive;
+                } else {
+                    world.robot_life_state = RobotLifeState::Weak;
+                }
+            } else if (world.robot_life_state == RobotLifeState::Weak) {
+                weakness_latched_ = true;
+                weakness_started_ms_ = now_ms;
+            } else {
+                world.robot_life_state = RobotLifeState::Alive;
+            }
         }
     }
 
