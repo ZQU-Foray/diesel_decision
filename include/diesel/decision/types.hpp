@@ -330,6 +330,19 @@ inline bool channel_fresh(bool valid, std::uint64_t stamp_ms,
     return valid && now_ms >= stamp_ms && now_ms - stamp_ms <= max_age_ms;
 }
 
+/// 检查本机定位位姿是否新鲜且全分量有限（防 NaN/Inf 绕过隧道/区域几何检查）。
+inline bool pose_usable(const WorldSnapshot &world, std::uint64_t now_ms,
+                        std::uint64_t max_age_ms)
+{
+    if (!channel_fresh(world.pose_valid && world.robot_pose.has_value(),
+                       world.pose_timestamp_ms, now_ms, max_age_ms)) {
+        return false;
+    }
+    const auto &pose = *world.robot_pose;
+    return std::isfinite(pose.x) && std::isfinite(pose.y) &&
+           std::isfinite(pose.yaw);
+}
+
 struct ActionMask {
     std::array<bool, static_cast<std::size_t>(Skill::Count)> allowed{};
 

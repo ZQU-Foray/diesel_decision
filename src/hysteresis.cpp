@@ -14,10 +14,25 @@ bool valid_config(const DecisionConfig &config)
            config.retreat_hp_ratio >= 0.0 &&
            config.retreat_hp_ratio < config.retreat_exit_hp_ratio &&
            config.retreat_exit_hp_ratio <= 1.0 &&
+           std::isfinite(config.field_length_m) &&
+           config.field_length_m > 0.0 && std::isfinite(config.field_width_m) &&
+           config.field_width_m > 0.0 &&
            std::isfinite(config.short_pursue_max_radius_m) &&
            config.short_pursue_max_radius_m > 0.0 &&
+           std::isfinite(config.short_pursue_min_hp_ratio) &&
+           config.short_pursue_min_hp_ratio >= 0.0 &&
+           config.short_pursue_min_hp_ratio <= 1.0 &&
+           std::isfinite(config.high_threat_retreat_hp_ratio) &&
+           config.high_threat_retreat_hp_ratio >= 0.0 &&
+           config.high_threat_retreat_hp_ratio <= 1.0 &&
+           std::isfinite(config.high_dps_retreat_threshold) &&
+           config.high_dps_retreat_threshold > 0.0 &&
+           config.short_pursue_min_ammo >= 0 &&
+           config.conserve_ammo_threshold >= 0 &&
            std::isfinite(config.central_zone_radius_m) &&
            config.central_zone_radius_m > 0.0 &&
+           config.ally_tunnel_corridor.valid() &&
+           config.enemy_supply_forbidden.valid() &&
            config.buffer_energy_eco_exit_j >= config.buffer_energy_eco_j;
 }
 

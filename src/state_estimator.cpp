@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace diesel::decision {
 namespace {
@@ -94,6 +95,7 @@ NavigationGoal from_canonical_pose(const NavigationGoal &canonical_pose,
 
 void StateEstimator::reset()
 {
+    has_seen_status_ = false;
     seen_dead_ = false;
     weakness_latched_ = false;
     weakness_started_ms_ = 0;
@@ -155,11 +157,19 @@ void StateEstimator::update_lifecycle(WorldSnapshot &world,
                    !weakness_latched_) {
             weakness_latched_ = true;
             weakness_started_ms_ = now_ms;
-        } else if (world.robot_life_state == RobotLifeState::Alive &&
-                   rfid_fresh && hw.rfid_ally_supply) {
-            weakness_latched_ = false;
+        } else if (world.robot_life_state == RobotLifeState::Alive) {
+            if (!has_seen_status_ || (rfid_fresh && hw.rfid_ally_supply)) {
+                // 未启用 0x0201 原始通道（原型/模拟输入）或已扫己方补给区卡时
+                // 解除虚弱锁存。
+                weakness_latched_ = false;
+            } else if (weakness_latched_) {
+                // 已启用 0x0201 后短暂丢包期间不得凭外部 Alive
+                // 跳过补给区刷卡解锁而解除虚弱锁存。
+                world.robot_life_state = RobotLifeState::Weak;
+            }
         }
     } else {
+        has_seen_status_ = true;
         if (hw.current_hp == 0 ||
             world.robot_life_state == RobotLifeState::Dead) {
             // 若显式上报 Dead（例如高频状态先于 10 Hz 0x0201 感知到阵亡），
@@ -173,6 +183,10 @@ void StateEstimator::update_lifecycle(WorldSnapshot &world,
             if (hw.max_hp > 0) {
                 world.hp_ratio = static_cast<double>(hw.current_hp) /
                                  static_cast<double>(hw.max_hp);
+            } else {
+                // 0x0201 满血上限为 0 属于协议损坏：显式置 NaN 由安全门
+                // fail-closed。
+                world.hp_ratio = std::numeric_limits<double>::quiet_NaN();
             }
             if (seen_dead_) {
                 // 赛规 §3.3.2.2：战亡读条结束后血量恢复至 20%
@@ -302,9 +316,12 @@ void StateEstimator::update_hurt_pressure(WorldSnapshot &world,
     if (hurt.valid && hurt.deduction_reason == kHurtReasonProjectile &&
         now_ms >= hurt.timestamp_ms &&
         now_ms - hurt.timestamp_ms <= kHeavyHitWindowMs) {
-        const bool is_new = !has_hurt_seq_ ||
-                            hurt.hit_sequence != last_hurt_seq_ ||
-                            hurt.timestamp_ms > last_hurt_stamp_ms_;
+        // 非零 hit_sequence 严格按序号去重，避免 ROS 时间戳 ±1 ms
+        // 抖动重复累计受击。
+        const bool is_new =
+            !has_hurt_seq_ ||
+            (hurt.hit_sequence != 0 ? hurt.hit_sequence != last_hurt_seq_
+                                    : hurt.timestamp_ms > last_hurt_stamp_ms_);
         if (is_new) {
             has_hurt_seq_ = true;
             last_hurt_seq_ = hurt.hit_sequence;
@@ -349,10 +366,7 @@ void StateEstimator::update_geometry_and_buffs(WorldSnapshot &world,
                                                std::uint64_t now_ms,
                                                const DecisionConfig &config)
 {
-    const bool pose_fresh =
-        channel_fresh(world.pose_valid && world.robot_pose.has_value(),
-                      world.pose_timestamp_ms, now_ms, config.max_pose_age_ms);
-    if (pose_fresh) {
+    if (pose_usable(world, now_ms, config.max_pose_age_ms)) {
         const NavigationGoal canonical =
             to_canonical_pose(*world.robot_pose, world.hardware.team_side,
                               config.field_length_m, config.field_width_m);

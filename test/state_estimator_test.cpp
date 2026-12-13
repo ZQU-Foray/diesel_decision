@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 using namespace diesel::decision;
@@ -237,10 +238,87 @@ void test_hurt_dps_and_tunnel_detection()
                 w.derived.last_hurt_armor_id == 2,
             "42mm hit must trigger heavy_hit_recent and 100 HP/s DPS");
 
-    // 同一序号重复投递不累加。
+    // 同一序号重复投递不累加；ROS 时间戳抖动(+1 ms/+50 ms)同样不得重复累计。
     estimator.update(w, 5100, config);
     require(near(w.derived.recent_dps, 100.0),
             "duplicate hit_sequence must not double-count DPS");
+    w.last_hurt.timestamp_ms = 4901;
+    estimator.update(w, 5150, config);
+    w.last_hurt.timestamp_ms = 4950;
+    estimator.update(w, 5200, config);
+    require(
+        near(w.derived.recent_dps, 100.0),
+        "timestamp jitter on same non-zero hit_sequence must not inflate DPS");
+
+    // 兼容无序号旧上游（hit_sequence == 0）：严格递增时间戳仍按新受击统计。
+    StateEstimator legacy_estimator;
+    auto lw = base_world(5000);
+    lw.last_hurt = {true, 4900, 1, 0, 0, 40};
+    legacy_estimator.update(lw, 5000, config);
+    require(near(lw.derived.recent_dps, 20.0),
+            "legacy zero-sequence first hit must be counted");
+    lw.last_hurt = {true, 5050, 1, 0, 0, 40};
+    legacy_estimator.update(lw, 5100, config);
+    require(near(lw.derived.recent_dps, 40.0),
+            "legacy zero-sequence hit with newer timestamp must be counted");
+
+    // NaN 位姿不得通过有限检查并必须关闭隧道标记。
+    auto nw = base_world(5200);
+    nw.pose_valid = true;
+    nw.pose_timestamp_ms = 5150;
+    nw.robot_pose = NavigationGoal{
+        "map", std::numeric_limits<double>::quiet_NaN(), 7.5, 0.0};
+    estimator.update(nw, 5200, config);
+    require(!nw.derived.in_tunnel_corridor &&
+                !pose_usable(nw, 5200, config.max_pose_age_ms),
+            "NaN pose must not pass pose_usable or mark tunnel corridor");
+
+    // 0x0201 满血上限为 0 时必须置 NaN 由安全门 fail-closed。
+    StateEstimator corrupt_hp_est;
+    auto cw = base_world(6000);
+    cw.hardware.current_hp = 80;
+    cw.hardware.max_hp = 0;
+    corrupt_hp_est.update(cw, 6000, config);
+    require(std::isnan(cw.hp_ratio),
+            "nonzero HP with max_hp == 0 must mark hp_ratio NaN fail-closed");
+
+    // 虚弱锁存期间若 0x0201 短暂丢包且上游误填 Alive，未扫己方补给卡时仍保持
+    // Weak。
+    StateEstimator dropout_est;
+    auto dw = base_world(7000);
+    dw.hardware.current_hp = 0;
+    dropout_est.update(dw, 7000, config);
+    dw = base_world(8000);
+    dw.hardware.current_hp = 80;
+    dw.hardware.shooter_power_on = false;
+    dropout_est.update(dw, 8000, config);
+    require(dropout_est.weakness_latched(),
+            "respawn must latch weakness before 0x0201 dropout check");
+    dw = base_world(8500);
+    dw.hardware.status_valid = false;
+    dw.robot_life_state = RobotLifeState::Alive;
+    dropout_est.update(dw, 8500, config);
+    require(dw.robot_life_state == RobotLifeState::Weak &&
+                dropout_est.weakness_latched(),
+            "0x0201 dropout without supply RFID must keep latched Weak");
+
+    // 仅使用原型高层生命状态（从未提供 0x0201 硬件流）时，Weak -> Alive
+    // 必须正常解除虚弱锁存以兼容 mock/smoke 上游。
+    StateEstimator proto_est;
+    auto pw = base_world(9000);
+    pw.hardware.status_valid = false;
+    pw.robot_life_state = RobotLifeState::Weak;
+    proto_est.update(pw, 9000, config);
+    require(proto_est.weakness_latched() &&
+                pw.robot_life_state == RobotLifeState::Weak,
+            "prototype Weak must latch weakness");
+    pw = base_world(9050);
+    pw.hardware.status_valid = false;
+    pw.robot_life_state = RobotLifeState::Alive;
+    proto_est.update(pw, 9050, config);
+    require(!proto_est.weakness_latched() &&
+                pw.robot_life_state == RobotLifeState::Alive,
+            "prototype Weak -> Alive without 0x0201 history must release Weak");
 
     // 蓝方位于下隧道 (8.5, 0.54) 镜像到红方上隧道 (3.5, 7.46) ->
     // 识别为隧道走廊。

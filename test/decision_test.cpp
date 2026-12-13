@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 using namespace diesel::decision;
@@ -109,8 +110,9 @@ void test_gate_rejects_bypass_and_clamps_channels()
                 forged_result.reason == DecisionReason::MaskedAction,
             "safety gate must reject unconfirmed target even with forged mask");
 
-    // 隧道走廊中伪造小陀螺必须被安全门钳位为 AlignStraight；
-    // 同时无已确认敌方目标时，伪造的 BurstFull 必须被 L5-c 钳位为 HoldFire。
+    // 隧道走廊中伪造小陀螺、高速或节能都必须被安全门无条件钳位为
+    // AlignStraight； 同时无已确认敌方目标时，伪造的 BurstFull 必须被 L5-c
+    // 钳位为 HoldFire。
     world.derived.in_tunnel_corridor = true;
     Decision spin_in_tunnel{Skill::Patrol, DecisionReason::DefaultPatrol,
                             ChassisMode::SpinVariable, AimPolicy::Scan360,
@@ -121,6 +123,69 @@ void test_gate_rejects_bypass_and_clamps_channels()
                 clamped_tunnel.fire_policy == FirePolicy::HoldFire,
             "safety gate must clamp SpinVariable in tunnel and HoldFire "
             "without confirmed enemy");
+    Decision fast_in_tunnel = spin_in_tunnel;
+    fast_in_tunnel.chassis_mode = ChassisMode::FastMove;
+    require(enforce_safety(world, mask, fast_in_tunnel, 1000).chassis_mode ==
+                ChassisMode::AlignStraight,
+            "safety gate must clamp FastMove in tunnel to AlignStraight");
+    Decision eco_in_tunnel = spin_in_tunnel;
+    eco_in_tunnel.chassis_mode = ChassisMode::EcoSave;
+    require(enforce_safety(world, mask, eco_in_tunnel, 1000).chassis_mode ==
+                ChassisMode::AlignStraight,
+            "safety gate must clamp EcoSave in tunnel to AlignStraight");
+
+    // 越界枚举意图必须在 L5-c 走 fail-closed 钳位，Alive Hold 保留合法自瞄。
+    world.derived.in_tunnel_corridor = false;
+    Decision bogus_enums{Skill::Patrol, DecisionReason::DefaultPatrol,
+                         static_cast<ChassisMode>(99),
+                         static_cast<AimPolicy>(99),
+                         static_cast<FirePolicy>(99)};
+    const Decision clamped_bogus =
+        enforce_safety(world, mask, bogus_enums, 1000);
+    require(clamped_bogus.chassis_mode == ChassisMode::Stop &&
+                clamped_bogus.aim_policy == AimPolicy::None &&
+                clamped_bogus.fire_policy == FirePolicy::HoldFire,
+            "safety gate must fail-closed out-of-range channel enums");
+    world.robot_life_state = RobotLifeState::Weak;
+    const auto weak_mask = compute_action_mask(world, 1000);
+    Decision weak_bogus{Skill::RecoverWeakness, DecisionReason::RecoverWeakness,
+                        static_cast<ChassisMode>(99), AimPolicy::PreferLowHp,
+                        FirePolicy::BurstFull};
+    const Decision clamped_weak_bogus =
+        enforce_safety(world, weak_mask, weak_bogus, 1000);
+    require(clamped_weak_bogus.chassis_mode == ChassisMode::FastMove &&
+                clamped_weak_bogus.aim_policy == AimPolicy::None &&
+                clamped_weak_bogus.fire_policy == FirePolicy::HoldFire,
+            "weak safety gate must replace invalid chassis enum with FastMove");
+    world.robot_life_state = RobotLifeState::Alive;
+    Decision alive_hold_aim{Skill::Hold, DecisionReason::Selected,
+                            ChassisMode::FastMove, AimPolicy::TurnToHurtArmor,
+                            FirePolicy::BurstFull};
+    const Decision clamped_hold_aim =
+        enforce_safety(world, mask, alive_hold_aim, 1000);
+    require(clamped_hold_aim.chassis_mode == ChassisMode::Stop &&
+                clamped_hold_aim.aim_policy == AimPolicy::TurnToHurtArmor &&
+                clamped_hold_aim.fire_policy == FirePolicy::HoldFire,
+            "alive Hold must keep valid self-defense aim_policy");
+
+    // 开局抢占收到 NaN 位姿时，near_ally_tunnel 必须保守判定为在隧道附近，
+    // 禁止解锁 SpinVariable。
+    DecisionConfig open_cfg;
+    open_cfg.opening_enabled = true;
+    DecisionState open_state;
+    auto nan_pose_world = normal_world(1000);
+    nan_pose_world.pose_valid = true;
+    nan_pose_world.pose_timestamp_ms = 980;
+    nan_pose_world.robot_pose = NavigationGoal{
+        "map", std::numeric_limits<double>::quiet_NaN(), 4.0, 0.0};
+    nan_pose_world.enemy_visible = true;
+    nan_pose_world.enemy_confirmed = true;
+    const Decision nan_open_decision =
+        run_decision(nan_pose_world, 1000, open_state, open_cfg);
+    require(nan_open_decision.skill == Skill::OpeningCapture &&
+                nan_open_decision.chassis_mode == ChassisMode::AlignStraight,
+            "NaN pose during OpeningCapture must conservatively stay "
+            "AlignStraight");
 
     // 确认敌方目标且热量安全时，L5-c 正常放行
     // BurstFull；无确认目标（仅可见）仍钳位 HoldFire。

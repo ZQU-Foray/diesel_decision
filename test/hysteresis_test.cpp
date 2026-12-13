@@ -150,6 +150,25 @@ void test_configuration_and_isolation()
     config.retreat_hp_ratio = std::numeric_limits<double>::quiet_NaN();
     expect(run_decision(world, 1000, first, config), Skill::Hold,
            DecisionReason::InvalidConfig);
+
+    // 扩展配置检查：禁区/隧道/高威胁血线/DPS 阈值非法均必须返回 InvalidConfig。
+    DecisionConfig bad_zone = DecisionConfig{};
+    bad_zone.enemy_supply_forbidden = RectZone{12.0, 0.0, 9.5, 2.0};
+    expect(run_decision(world, 1000, first, bad_zone), Skill::Hold,
+           DecisionReason::InvalidConfig);
+    bad_zone = DecisionConfig{};
+    bad_zone.ally_tunnel_corridor =
+        RectZone{std::numeric_limits<double>::quiet_NaN(), 7.0, 4.0, 7.8};
+    expect(run_decision(world, 1000, first, bad_zone), Skill::Hold,
+           DecisionReason::InvalidConfig);
+    bad_zone = DecisionConfig{};
+    bad_zone.high_dps_retreat_threshold = 0.0;
+    expect(run_decision(world, 1000, first, bad_zone), Skill::Hold,
+           DecisionReason::InvalidConfig);
+    bad_zone = DecisionConfig{};
+    bad_zone.high_threat_retreat_hp_ratio = 1.2;
+    expect(run_decision(world, 1000, first, bad_zone), Skill::Hold,
+           DecisionReason::InvalidConfig);
     first = DecisionState{};
     require(!first.retreat_active, "explicit reset must start a new session");
 }

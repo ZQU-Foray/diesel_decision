@@ -27,11 +27,8 @@ bool near_ally_tunnel(const WorldSnapshot &world, std::uint64_t now_ms,
     if (world.derived.in_tunnel_corridor) {
         return true;
     }
-    const bool pose_fresh =
-        channel_fresh(world.pose_valid && world.robot_pose.has_value(),
-                      world.pose_timestamp_ms, now_ms, config.max_pose_age_ms);
-    if (!pose_fresh) {
-        // 无新鲜定位时无法确认已驶出隧道，开局穿洞保守摆正车身。
+    if (!pose_usable(world, now_ms, config.max_pose_age_ms)) {
+        // 无新鲜有效定位时无法确认已驶出隧道，开局穿洞保守摆正车身。
         return true;
     }
     const NavigationGoal canonical =
