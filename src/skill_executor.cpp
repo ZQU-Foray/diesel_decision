@@ -88,10 +88,7 @@ std::size_t select_opening_resume_index(const ExecutionContext &c,
     if (reason == DecisionReason::TunnelBypassed) {
         return 2;
     }
-    const bool pose_fresh = channel_fresh(
-        c.world.pose_valid && c.world.robot_pose.has_value(),
-        c.world.pose_timestamp_ms, c.now_ms, c.policy.max_pose_age_ms);
-    if (!pose_fresh) {
+    if (!pose_usable(c.world, c.now_ms, c.policy.max_pose_age_ms)) {
         return 0;
     }
     const NavigationGoal canonical_pose =
@@ -488,12 +485,8 @@ class WaitForCentralControl : public BT::StatefulActionNode {
             }
             // 离区自动拉回：被敌方撞出中央区范围时返回
             // SUCCESS，下一周期立刻回点。
-            const bool pose_fresh =
-                channel_fresh(context_.world.pose_valid &&
-                                  context_.world.robot_pose.has_value(),
-                              context_.world.pose_timestamp_ms, context_.now_ms,
-                              context_.policy.max_pose_age_ms);
-            if (pose_fresh) {
+            if (pose_usable(context_.world, context_.now_ms,
+                            context_.policy.max_pose_age_ms)) {
                 const NavigationGoal canonical =
                     to_canonical_pose(*context_.world.robot_pose,
                                       context_.world.hardware.team_side,
@@ -810,9 +803,10 @@ ExecutionReport SkillExecutor::tick(const Decision &intent,
     }
     if (p.seen_time && now_ms < p.last_ms) {
         checked = {Skill::Hold, DecisionReason::StaleWorld};
+    } else {
+        p.last_ms = now_ms;
+        p.seen_time = true;
     }
-    p.last_ms = now_ms;
-    p.seen_time = true;
 
     const Skill requested = checked.skill;
     if (requested != p.previous_request) {

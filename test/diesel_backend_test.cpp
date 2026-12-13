@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 using namespace diesel::decision;
@@ -88,6 +89,16 @@ int main()
         if (backend.status() != NavigationStatus::Failed ||
             backend.command().vx != 0.)
             throw std::runtime_error("stale pose did not stop motion");
+        // 乱序倒退时间戳位姿必须被忽略，NaN 位姿必须立即使定位失效。
+        backend.set_pose({0.6, 0.5, 0.}, 500);
+        backend.set_pose({0.4, 0.5, 0.}, 100);
+        if (!backend.ready(700))
+            throw std::runtime_error(
+                "out-of-order old pose regressed pose timestamp");
+        backend.set_pose({std::numeric_limits<double>::quiet_NaN(), 0.5, 0.},
+                         510);
+        if (backend.ready(510))
+            throw std::runtime_error("NaN pose must fail-closed ready()");
         backend.invalidate_map();
         if (backend.query_map_cost(0.5, 0.5, qcost, qlethal))
             throw std::runtime_error("invalidated map must not report cost");

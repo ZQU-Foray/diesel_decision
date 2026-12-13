@@ -100,7 +100,12 @@ class RosRuntimeSmokeTest(unittest.TestCase):
             )
             wait_for(lambda item: item.skill == "Patrol", "recovered")
             # 持续发送过期源数据，不能因为持续接收而被视为新鲜数据。
-            wait_for(lambda item: item.effective_skill == "Hold", "stale")
+            wait_for(
+                lambda item: (
+                    item.effective_skill == "Hold" and item.reason == "StaleWorld"
+                ),
+                "stale",
+            )
             wait_for(lambda item: item.skill == "Patrol", "recovered")
             # 停止发布，接收年龄看门狗也必须生效。
             wait_for(lambda item: item.effective_skill == "Hold")

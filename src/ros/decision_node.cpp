@@ -85,6 +85,8 @@ RobotLifeState robot_life_from_wire(std::uint8_t value)
 ZoneActivation zone_activation_from_wire(std::uint8_t value)
 {
     switch (value) {
+    case PrototypeWorldMsg::ZONE_ACTIVATION_NONE:
+        return ZoneActivation::None;
     case PrototypeWorldMsg::ZONE_ACTIVATION_ALLY:
         return ZoneActivation::Ally;
     case PrototypeWorldMsg::ZONE_ACTIVATION_ENEMY:
@@ -92,19 +94,25 @@ ZoneActivation zone_activation_from_wire(std::uint8_t value)
     case PrototypeWorldMsg::ZONE_ACTIVATION_BOTH:
         return ZoneActivation::Both;
     default:
-        return ZoneActivation::None;
+        // 保留越界枚举值，由 central_zone_fields_valid() 识别损坏并
+        // fail-closed。
+        return static_cast<ZoneActivation>(value);
     }
 }
 
 ZoneControl zone_control_from_wire(std::uint8_t value)
 {
     switch (value) {
+    case PrototypeWorldMsg::ZONE_CONTROL_NEUTRAL:
+        return ZoneControl::Neutral;
     case PrototypeWorldMsg::ZONE_CONTROL_ALLY:
         return ZoneControl::Ally;
     case PrototypeWorldMsg::ZONE_CONTROL_ENEMY:
         return ZoneControl::Enemy;
     default:
-        return ZoneControl::Neutral;
+        // 保留越界枚举值，由 central_zone_fields_valid() 识别损坏并
+        // fail-closed。
+        return static_cast<ZoneControl>(value);
     }
 }
 
@@ -448,7 +456,16 @@ class DecisionNode : public rclcpp::Node {
                         std::atan2(2.0 * (q.w * q.z + q.x * q.y),
                                    1.0 - 2.0 * (q.y * q.y + q.z * q.z));
                     const auto now_local = steady_ms();
+                    const bool finite =
+                        std::isfinite(p.x) && std::isfinite(p.y) &&
+                        std::isfinite(q.x) && std::isfinite(q.y) &&
+                        std::isfinite(q.z) && std::isfinite(q.w) &&
+                        std::isfinite(yaw);
                     diesel_navigation_.set_pose({p.x, p.y, yaw}, now_local);
+                    if (!finite) {
+                        odom_pose_.reset();
+                        return;
+                    }
                     odom_pose_ = NavigationGoal{"map", p.x, p.y, yaw};
                     odom_pose_ms_ = now_local;
                 });
@@ -510,15 +527,33 @@ class DecisionNode : public rclcpp::Node {
                            .nanoseconds()) /
                    1e6;
         };
-        auto to_mono = [now_ms](double age) {
+        auto to_mono = [now_ms](double age) -> std::uint64_t {
+            if (!std::isfinite(age) || age <= 0.0) {
+                return now_ms;
+            }
+            if (age >= static_cast<double>(now_ms)) {
+                return 0;
+            }
             return now_ms - static_cast<std::uint64_t>(age);
         };
 
         WorldSnapshot world;
-        world.timestamp_ms = received_ms_;
         const double age = received_ ? age_ms(latest_.header.stamp) : -1.0;
-        world.valid = received_ && latest_.valid && age >= 0.0 &&
-                      age <= static_cast<double>(policy_.max_snapshot_age_ms);
+        const bool stamp_valid =
+            received_ && latest_.valid && std::isfinite(age) && age >= 0.0;
+        if (!stamp_valid) {
+            world.valid = false;
+            world.timestamp_ms = received_ms_;
+        } else if (age > static_cast<double>(policy_.max_snapshot_age_ms)) {
+            const std::uint64_t stamp_ms = to_mono(age);
+            world.timestamp_ms = std::min(received_ms_, stamp_ms);
+            world.valid =
+                (now_ms >= world.timestamp_ms &&
+                 now_ms - world.timestamp_ms > policy_.max_snapshot_age_ms);
+        } else {
+            world.valid = true;
+            world.timestamp_ms = std::min(received_ms_, to_mono(age));
+        }
         world.match_phase = match_phase_from_wire(latest_.match_phase);
         world.robot_life_state = robot_life_from_wire(latest_.robot_life_state);
         world.hp_ratio = latest_.hp_ratio;
@@ -618,13 +653,10 @@ class DecisionNode : public rclcpp::Node {
         }
 
         // 0x0101（1 Hz）：中央区观测使用 max_event_age_ms（2200 ms）。
-        const double zone_age = age_ms(latest_.central_zone_stamp);
-        if (latest_.central_zone_valid && zone_age >= 0.0 &&
-            zone_age <= static_cast<double>(policy_.max_event_age_ms) &&
-            static_cast<double>(now_ms) >= zone_age) {
+        // 严禁吞掉非法枚举、越界进度或未来/无效时间戳，确保损坏帧走 fail-closed
+        // Hold。
+        if (latest_.central_zone_valid) {
             auto &zone = world.central_zone;
-            zone.valid = true;
-            zone.timestamp_ms = to_mono(zone_age);
             zone.activation =
                 zone_activation_from_wire(latest_.central_zone_activation);
             zone.control = zone_control_from_wire(latest_.central_zone_control);
@@ -633,12 +665,31 @@ class DecisionNode : public rclcpp::Node {
             zone.ally_activating = latest_.central_ally_activating;
             zone.enemy_activating = latest_.central_enemy_activating;
             zone.controlled_by_ally = latest_.central_zone_controlled_by_ally;
+
+            const double zone_age = age_ms(latest_.central_zone_stamp);
+            const bool stamp_invalid_or_future =
+                latest_.central_zone_stamp.sec < 0 ||
+                latest_.central_zone_stamp.nanosec >= 1000000000u ||
+                (latest_.central_zone_stamp.sec == 0 &&
+                 latest_.central_zone_stamp.nanosec == 0) ||
+                !std::isfinite(zone_age) || zone_age < 0.0;
+            if (stamp_invalid_or_future) {
+                zone.valid = true;
+                zone.timestamp_ms = now_ms + 1;
+            } else if (zone_age <=
+                           static_cast<double>(policy_.max_event_age_ms) &&
+                       static_cast<double>(now_ms) >= zone_age) {
+                zone.valid = true;
+                zone.timestamp_ms = to_mono(zone_age);
+            }
         }
 
         // 本机定位位姿：优先消费 PrototypeWorld 显式位姿，否则回落 diesel
         // odom。
         const double pose_age = age_ms(latest_.pose_stamp);
-        if (latest_.pose_valid && pose_age >= 0.0 &&
+        if (latest_.pose_valid && std::isfinite(latest_.pose_x) &&
+            std::isfinite(latest_.pose_y) && std::isfinite(latest_.pose_yaw) &&
+            std::isfinite(pose_age) && pose_age >= 0.0 &&
             pose_age <= static_cast<double>(policy_.max_pose_age_ms) &&
             static_cast<double>(now_ms) >= pose_age) {
             world.pose_valid = true;
@@ -672,7 +723,8 @@ class DecisionNode : public rclcpp::Node {
 
         // 先运行态势估计器推导虚弱、中央区进度与受击 DPS，再同步自愈状态。
         estimator_.update(world, now_ms, policy_);
-        if (world.valid) {
+        if (world.valid && now_ms >= world.timestamp_ms &&
+            now_ms - world.timestamp_ms <= policy_.max_snapshot_age_ms) {
             if (world.match_phase == MatchPhase::Preparation ||
                 world.match_phase == MatchPhase::Ended) {
                 recovery_.notify_reset(true);

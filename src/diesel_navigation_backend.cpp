@@ -151,12 +151,19 @@ void DieselNavigationBackend::invalidate_map()
 void DieselNavigationBackend::set_pose(const diesel::nav::Pose2 &pose,
                                        std::uint64_t now_ms)
 {
-    has_pose_ = std::isfinite(pose.x) && std::isfinite(pose.y) &&
-                std::isfinite(pose.yaw);
-    if (has_pose_) {
-        pose_ = pose;
-        pose_ms_ = now_ms;
+    const bool finite = std::isfinite(pose.x) && std::isfinite(pose.y) &&
+                        std::isfinite(pose.yaw);
+    if (!finite) {
+        has_pose_ = false;
+        return;
     }
+    // 忽略时间戳倒退的乱序旧位姿，避免回退新定位时间线。
+    if (has_pose_ && now_ms < pose_ms_) {
+        return;
+    }
+    has_pose_ = true;
+    pose_ = pose;
+    pose_ms_ = now_ms;
 }
 
 bool DieselNavigationBackend::ready(std::uint64_t now_ms) const
