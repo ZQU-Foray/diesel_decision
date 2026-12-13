@@ -5,18 +5,18 @@ on:
   workflow_dispatch:
 jobs:
   runtime:
-    runs-on: ubuntu-24.04
-    container: ros:jazzy
+    runs-on: ubuntu-22.04
+    container: ros:humble
     steps:
       - uses: actions/checkout@v4
       - name: 安装 ROS 原型依赖
         run: |
           apt-get update
-          apt-get install -y g++ cmake python3-colcon-common-extensions ros-jazzy-behaviortree-cpp ros-jazzy-rosidl-default-generators ros-jazzy-ament-index-cpp ros-jazzy-std-msgs ros-jazzy-rclpy ros-jazzy-rclcpp ros-jazzy-launch-ros
+          apt-get install -y g++ cmake python3-colcon-common-extensions ros-humble-behaviortree-cpp ros-humble-rosidl-default-generators ros-humble-ament-index-cpp ros-humble-std-msgs ros-humble-rclpy ros-humble-rclcpp ros-humble-launch-ros ros-humble-ros2run
       - name: 构建与离线测试
         shell: bash
         run: |
-          source /opt/ros/jazzy/setup.bash
+          source /opt/ros/humble/setup.bash
           colcon build --base-paths . --build-base /tmp/diesel-m1/build --install-base /tmp/diesel-m1/install --cmake-args -DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_ROS=ON
           source /tmp/diesel-m1/install/setup.bash
           colcon test --build-base /tmp/diesel-m1/build --event-handlers console_direct+
@@ -24,6 +24,6 @@ jobs:
       - name: ROS 消息链路冒烟测试
         shell: bash
         run: |
-          source /opt/ros/jazzy/setup.bash
+          source /opt/ros/humble/setup.bash
           source /tmp/diesel-m1/install/setup.bash
           python3 test/smoke_ros_runtime.py

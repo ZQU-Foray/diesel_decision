@@ -7,22 +7,22 @@ on:
 
 jobs:
   patrol:
-    runs-on: ubuntu-24.04
-    container: ros:jazzy
+    runs-on: ubuntu-22.04
+    container: ros:humble
     steps:
       - uses: actions/checkout@v4
       - name: 安装行为树与编译依赖
         run: |
           apt-get update
-          apt-get install -y cmake g++ ros-jazzy-behaviortree-cpp
+          apt-get install -y cmake g++ ros-humble-behaviortree-cpp
       - name: 构建包含技能层的版本
         shell: bash
         run: |
-          source /opt/ros/jazzy/setup.bash
+          source /opt/ros/humble/setup.bash
           cmake -S . -B /tmp/diesel-skills-build -DCMAKE_BUILD_TYPE=Release -DDIESEL_BUILD_SKILLS=ON
           cmake --build /tmp/diesel-skills-build -j2
       - name: 运行全部离线测试
         shell: bash
         run: |
-          source /opt/ros/jazzy/setup.bash
+          source /opt/ros/humble/setup.bash
           ctest --test-dir /tmp/diesel-skills-build --output-on-failure
