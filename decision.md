@@ -4,6 +4,39 @@
 
 Date: 2026-12-13
 
+Context: 在 `feat/rmul2027-m3a-realmap`（PR #6）完成 ROS 2 Humble 统一并全绿后，对全仓运行链路进行一次对抗性工程审查，聚焦安全门旁路、非有限（`NaN`/`Inf`）几何绕过、时间倒退/抖动、失败归因串扰与 ROS `0x0101` 坏包透传，定位到 8 项真实隐患并逐一清除：
+1. `safety_gate.cpp` L5-c 仅在 `SpinVariable` 时对隧道走廊强行改回 `AlignStraight`（`FastMove` / `EcoSave` 可绕过），且未校验/fail-closed 钳位越界 `ChassisMode` / `AimPolicy` / `FirePolicy` 枚举（弱状态同样存在越界枚举隐患）；
+2. `decision_node.cpp` 里程计回调与快照组装未检查位姿分量有限性（`NaN` 位姿会存入 `odom_pose_` / `robot_pose`），`state_estimator.cpp`、`tactical_layer.cpp::near_ally_tunnel()` 与 `skill_executor.cpp` 仅判 `channel_fresh` 而不判有限性，导致 `NaN` 位姿使 `padded.contains(NaN, NaN)` 返回 `false` 并误解锁洞内 `SpinVariable`；
+3. `decision_node.cpp` 的 `0x0101` 线缆转换吞掉了非法激活/控制枚举，且仅在 `zone_age ∈ [0, max_event_age_ms]` 时填充 `world.central_zone`，致使未来时间戳或陈旧坏包退回默认值 `CentralZoneUnobserved` 降级防守，而非按 `README.md` fail-closed `Hold`；
+4. `SkillExecutor::tick()` 在 `now_ms < p.last_ms` 时仅拦截第一拍便无条件覆写 `p.last_ms = now_ms`，导致时钟连续倒退第二拍即解冻并冻结计时节点；
+5. `FailureRecovery::observe()` 在切技能取消旧动作超时（`report.active != report.requested`）时把旧技能的 `cancel_timeout` 误扣到新请求技能（如紧急 `Retreat`）的失败预算；
+6. `StateEstimator::update_hurt_pressure()` 对非零 `hit_sequence` 仍并列比较 `hurt.timestamp_ms > last_hurt_stamp_ms_`，使 ROS 时间戳 `±1 ms` 抖动对同一发受击重复计入 DPS；
+7. `StateEstimator::update_lifecycle()` 在启用 `0x0201` 硬件流后若遇 `0x0201` 短暂丢包且上游传 `Alive`（未扫己方补给卡）会绕过虚弱锁存，`max_hp == 0 && current_hp > 0` 也不置 `NaN` 报错；`hysteresis.cpp::valid_config()` 缺少 `enemy_supply_forbidden` / `ally_tunnel_corridor`、`field_*`、`high_dps_retreat_threshold`、`high_threat_retreat_hp_ratio` 等关键域校验；
+8. `DieselNavigationBackend::set_pose()` 接受倒退时间戳的乱序旧位姿；`decision_node.cpp` 对过期源快照将 `world.valid` 置 `false` 而上报 `InvalidWorld`（掩盖 `StaleWorld`），且 `world.valid` 未复核窗口即可能触发 `notify_reset`。
+
+Decision: 按两单元最小补丁修复上述全部 8 项缺陷并补充对抗回归测试：
+1. **核心安全门与态势层**（`include/diesel/decision/types.hpp`、`include/diesel/decision/state_estimator.hpp`、`src/safety_gate.cpp`、`src/tactical_layer.cpp`、`src/state_estimator.cpp`、`src/hysteresis.cpp`）：
+   - 新增 `pose_usable()` 统一校验定位新鲜度与 `std::isfinite(x/y/yaw)`；
+   - `enforce_safety()` 统一 fail-closed 越界三通道枚举（`Hold` 存活自瞄保留合法值），并在隧道走廊无条件锁定 `AlignStraight`；
+   - `StateEstimator` 通过 `has_seen_status_` 区分原生 `0x0201` 丢包（保持 `Weak` 直至补给卡解锁）与原型高层流（保留 `Weak -> Alive` 兼容）；非零 `hit_sequence` 严格按序号去重；`current_hp > 0 && max_hp == 0` 置 `NaN`；
+   - 扩展 `valid_config()` 校验场地尺寸、双区域 `RectZone::valid()` 与高威胁/短追阈值，并在 `decision_test.cpp`、`state_estimator_test.cpp`、`hysteresis_test.cpp` 补齐对抗测试。
+2. **执行器、自愈、导航后端与 ROS 节点**（`src/skill_executor.cpp`、`src/failure_recovery.cpp`、`src/diesel_navigation_backend.cpp`、`src/ros/decision_node.cpp`）：
+   - `SkillExecutor::tick()` 仅在时间单调非减时推进 `p.last_ms`，并用 `pose_usable()` 守卫开局断点续行与离区拉回；
+   - `FailureRecovery::observe()` 隔离异技能切换 `cancel_timeout` 对新技能预算的误扣；
+   - `DieselNavigationBackend::set_pose()` 忽略 `now_ms < pose_ms_` 乱序旧位姿，`NaN` 位姿立即清 `has_pose_`；
+   - `decision_node.cpp` 校验 `odom` 与 `PrototypeWorld` 位姿有限性，保留非法 `0x0101` 枚举与未来/无效时间戳使 `central_zone_corrupted()` fail-closed `Hold`，加固 `to_mono()` 防止下溢并区分过期源快照为 `StaleWorld`（仅新鲜有效帧同步 `notify_reset`）；同步补充 `failure_recovery_test.cpp`、`patrol_test.cpp`、`diesel_backend_test.cpp` 回归测试并收紧 `smoke_ros_runtime.py` `StaleWorld` 断言。
+
+Breaking Changes: 无外部消息字段或接口签名破坏性变更；损坏或越界枚举的 `0x0101` / `Decision` / `DecisionConfig` 改为严格 fail-closed。
+
+Validation: 2026-12-13 修复完成后在 `ubuntu22-vm`（Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp` `4.11.1`）复测全绿：
+- **Suite A（`ci-ros2.yml` Humble 复现）**：`colcon test` **11/11 PASS**（`2.18 s`）、`colcon test-result --all` + awk 断言通过、`smoke_ros_runtime.py` **OK**（`4.562 s`，含 `reason == "StaleWorld"`）；
+- **Suite B（`M3-A` Release + `diesel_navigation`）**：`ctest` **13/13 PASS**（`8.54 s`，含 `diesel_nav_backend_test` 与 `diesel_real_map_integration_test`）、`pytest` **3/3 PASS**（`0.11 s`）、`smoke_ros_runtime.py` **OK**（`2.090 s`）、`smoke_diesel_ros_runtime.py` **PASS**，残余节点 `0`；
+- **静态门禁**：`clang-format 23.1.5` 全量 0 差异、`black 26.10.1` 6/6 无差异、`ruff check --isolated .` PASS、`verify_m1.py` PASS。
+
+## Decision
+
+Date: 2026-12-13
+
 Context: PR #6（`feat/rmul2027-m3a-realmap` → `dev`）审阅要求全队统一 ROS 2 版本为 **Humble**，同时 `origin/dev` 于 2026-12-11 合入 `03f5bd6` 将 `.github/workflows/ci.yml` 切换为组织仓可复用工作流（`ZQU-Foray/.github/.github/workflows/ci-*.yml@main`，其中 `ci-ros2.yml` 运行于 `ubuntu-22.04` / `container: ros:humble`）。实测确认 ROS 2 Humble 官方 `rosdep` 已将 `behaviortree_cpp` 解析为 `ros-humble-behaviortree-cpp`（`4.11.1`），可直接满足本仓 BT.CPP >= 4 要求。
 
 Decision:
