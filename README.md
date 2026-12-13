@@ -58,10 +58,15 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 >     - `diesel_real_map_demo --dump-trace 3 /tmp/real_bypass.jsonl` + `scripts/analyze_trace.py`：4 场景实体墙/动态障碍碰撞均=0，
 >       场景 3 无敌目标时火控 100% 保持 `HoldFire`（334 帧）、安全门统计与失败恢复退避（`RecoveryCooldown` 118 帧）分离展示，无缺失/错误延迟字段；
 >     - `smoke_ros_runtime.py`（OK，`2.761 s`，含 `mock + dynamic_defend_scoring_enabled` 告警）与 `smoke_diesel_ros_runtime.py`（PASS）通过。
-> - **GitHub CI 与本机验证范围边界**：
->   - `ci.yml`（ROS 2 Humble）：`-DCMAKE_BUILD_TYPE=Release`（无 BT4 时 `DIESEL_BUILD_SKILLS=AUTO` / `DIESEL_BUILD_ROS=AUTO` 自动告警并降级为纯 C++ 核心 + 轻仿真子集 + `pytest`）；
->   - `skills.yml`（ROS 2 Jazzy）：开启 `-DDIESEL_BUILD_SKILLS=ON`，覆盖核心 + 行为树技能单测（不含外部 `diesel_navigation` 适配器与真实 STEP 地图测试）；
->   - `ros-runtime.yml`（ROS 2 Jazzy）：开启 `-DDIESEL_BUILD_ROS=ON`，覆盖 ROS 节点编译、单测与 `smoke_ros_runtime.py`；
+> - **ROS 2 Humble 统一与全量实测基线（2026-12-13，`Ubuntu 22.04.5 LTS` + `ROS 2 Humble` + `ros-humble-behaviortree-cpp 4.11.1`）**：
+>   - 合并最新 `origin/dev`（`03f5bd6` 组织可复用 CI），并将 `skills.yml`、`ros-runtime.yml` 与活跃构建命令全部统一至 **ROS 2 Humble**；
+>   - 完整复现组织 `ci-ros2.yml`（`colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release`、`AUTO` 自动识别 `behaviortree_cpp::behaviortree_cpp`、`colcon test` **11/11 PASS**、`require-tests` 通过、`smoke_ros_runtime.py` OK，残余节点 `0`）；
+>   - 同步验证独立自定义 BT4 前缀（`/opt/btcpp4` `4.6.2`，`RUNPATH` 含 `[$ORIGIN:$ORIGIN/..:/opt/ros/humble/lib:/opt/btcpp4/lib]`，`ctest` **11/11 PASS** `0.70 s`）；
+>   - `M3-A` 全链路（`-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation>`）：`ctest` **13/13 PASS**（`7.04 s`）、`diesel_real_map_demo` 4 场景 0 碰撞 + `analyze_trace.py` 正常、`pytest` **3/3 PASS**、`smoke_ros_runtime.py` OK（`1.926 s`）、`smoke_diesel_ros_runtime.py` PASS，残余节点 `0`；
+> - **GitHub CI 与本机验证范围边界（已统一 ROS 2 Humble）**：
+>   - `ci.yml`（Ubuntu 22.04 + `ros:humble`，复用组织仓 `ZQU-Foray/.github` 工作流）：`rosdep` 自动安装 `ros-humble-behaviortree-cpp`（4.11.1），以零参数 `AUTO` + `-DCMAKE_BUILD_TYPE=Release` 执行 `colcon build --symlink-install` 与 `colcon test`（无 BT4 环境下仍自动告警降级至纯 C++ 核心 + 轻仿真子集）；同步执行 `clang-format 23.1.5`、`ruff`、`black`、`pytest`；
+>   - `skills.yml`（Ubuntu 22.04 + `ros:humble`）：显式开启 `-DDIESEL_BUILD_SKILLS=ON`，覆盖核心 + 行为树技能单测（不含外部 `diesel_navigation` 适配器与真实 STEP 地图测试）；
+>   - `ros-runtime.yml`（Ubuntu 22.04 + `ros:humble`）：显式开启 `-DDIESEL_BUILD_ROS=ON`，覆盖 ROS 节点编译、单测与 `smoke_ros_runtime.py`；
 >   - `diesel_nav_backend_test`、`diesel_real_map_integration_test` 与 `smoke_diesel_ros_runtime.py` 依赖外部 `diesel_navigation` 仓，仅在本机传入 `-DDIESEL_NAV_SOURCE_DIR` 时构建验收。
 > - **待实车/Gazebo 关注项**：实测拐角最小实体墙净空 `0.238–0.259 m` 略小于 593 mm 车体半宽 `0.2965 m`（源于 `diesel_navigation` `shared.yaml` 当前 `inflation_span=1.2` 与 `guard_floor_ratio=0.6`），进入 Gazebo / 实车联调时须联动调大膨胀梯度或拐角降速。
 
@@ -117,7 +122,8 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
    - 单线程 JSONL 格式记录每周期源/单调时间戳、分通道年龄、候选技能、mask、4 通道正交意图、安全门原因、恢复层计数与执行器阶段；单测真实落盘读取 JSONL 解析还原 `WorldSnapshot` 并重放 `run_decision()` 验证逐帧一致。
 4. **多套赛场战术包 YAML（`config/profiles/`）与 ROS 2 新增参数接口**：
    - 提供 `balanced.yaml`（默认稳健控圈）、`aggressive.yaml`（积极短距前压）与 `no_tunnel.yaml`（开启 `opening_enabled: true`、配齐 STEP 校准 `opening_route` 并置 `tunnel_bypass_default: true`，实测隧道擦顶时一键绕外路）；`launch/decision.launch.py` 支持 `profile` 参数。
-   - **`diesel_decision_node` 新增 ROS 2 参数（均在节点启动时校验并在 `decision_node.cpp` / `config/decision.yaml` 附中文注释）**：
+   - **`diesel_decision_node` 关键 ROS 2 参数（均在节点启动时校验并在 `decision_node.cpp` / `config/decision.yaml` 附中文注释）**：
+     - `tick_period_ms`（`int`，默认 `50` ms，即 20 Hz，须 `> 0`）：决策主循环与状态发布周期，按整车需要可调；
      - `buffer_energy_eco_exit_j`（`int`，默认 `32`，须 `>= buffer_energy_eco_j`）：底盘缓冲能量节能滞回退出阈值（单位 J）；
      - `tunnel_bypass_default`（`bool`，默认 `false`）：置 `true` 时开局直接绕外路并同步关闭 `DieselNavigationBackend` 隧道强制通行区；
      - `dynamic_defend_scoring_enabled`（`bool`，默认 `true`）：是否启用中央区动态防守评分器；配 `backend:=mock` 启动时打印告警并安全回落至静态候选点；
@@ -189,7 +195,7 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 > - 冒烟脚本：`test/smoke_ros_runtime.py`、`test/smoke_diesel_ros_runtime.py`
 >
 > ```bash
-> source /opt/ros/jazzy/setup.bash
+> source /opt/ros/humble/setup.bash
 > # 零参数 AUTO（适用 diesel_ws / colcon 标准构建）：
 > colcon --log-base ~/diesel_build/ws_auto/log build \
 >   --base-paths <diesel_decision 路径> \
@@ -425,7 +431,7 @@ Ubuntu 的滞回运行验证仍待用户确认。
 Ubuntu 使用独立目录编译，并把本地导航 `dev` 源码路径传入：
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/humble/setup.bash
 colcon --log-base ~/diesel_build/p8/log build --base-paths <diesel_decision 路径> --build-base ~/diesel_build/p8/build --install-base ~/diesel_build/p8/install --cmake-args -DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation 路径>
 ctest --test-dir ~/diesel_build/p8/build/diesel_decision --output-on-failure
 ```
@@ -439,7 +445,7 @@ ctest --test-dir ~/diesel_build/p8/build/diesel_decision --output-on-failure
 再在新终端运行隔离域冒烟测试：
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/humble/setup.bash
 source ~/diesel_build/p8/install/setup.bash
 python3 <diesel_decision 路径>/test/smoke_diesel_ros_runtime.py
 ```
@@ -471,7 +477,7 @@ Ubuntu 已用全新 `~/diesel_build/p7` 目录验证 P6 源码；与旧安装环
 先只 source ROS 基础环境，再使用全新构建目录：
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/humble/setup.bash
 colcon --log-base ~/diesel_build/p7/log build --base-paths <diesel_decision 路径> --build-base ~/diesel_build/p7/build --install-base ~/diesel_build/p7/install --cmake-args -DDIESEL_BUILD_ROS=ON
 ctest --test-dir ~/diesel_build/p7/build/diesel_decision --output-on-failure
 source ~/diesel_build/p7/install/setup.bash
@@ -561,7 +567,7 @@ P3 相比原型新增了追击位置与独立时间戳、补给完成反馈；�
 Ubuntu 首次构建运行（构建、安装、日志均放本地 p3 目录，不使用 symlink-install）：
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/humble/setup.bash
 colcon --log-base ~/diesel_build/p3/log build --base-paths <diesel_decision 路径> --build-base ~/diesel_build/p3/build --install-base ~/diesel_build/p3/install --cmake-args -DDIESEL_BUILD_ROS=ON
 source ~/diesel_build/p3/install/setup.bash
 ctest --test-dir ~/diesel_build/p3/build/diesel_decision --output-on-failure
@@ -608,14 +614,14 @@ XML 文件路径由命令行或调用者传入；部署时安装在 `share/diese
 在已安装 BehaviorTree.CPP 4 的 Ubuntu ROS 环境中：
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/humble/setup.bash
 cmake -S <diesel_decision 路径> -B ~/diesel_build/p2 -DDIESEL_BUILD_SKILLS=ON
 cmake --build ~/diesel_build/p2 -j2
 ctest --test-dir ~/diesel_build/p2 --output-on-failure
 ~/diesel_build/p2/diesel_patrol_demo <diesel_decision 路径>/behavior_trees/sentry_main.xml
 ```
 
-若配置报告找不到 behaviortree_cpp，可安装 `sudo apt install ros-jazzy-behaviortree-cpp`
+若配置报告找不到 behaviortree_cpp，可安装 `sudo apt install ros-humble-behaviortree-cpp`
 后重新 source ROS 环境。启用技能层时预期注册三个 CTest 测试程序。
 已知安装差异：ROS/ament 通常导出 `behaviortree_cpp::behaviortree_cpp`，
 独立安装导出 `BT::behaviortree_cpp`；构建配置自动探测实际存在的目标并打印选择结果。

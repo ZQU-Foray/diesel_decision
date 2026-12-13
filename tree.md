@@ -79,9 +79,9 @@
 │   └── test_analyze_trace.py 黑匣子中文复盘脚本纯 Python pytest 单测
 └── .github/
     └── workflows/
-        ├── ci.yml           复制自组织 CI 模板
-        ├── skills.yml       启用行为树的 ROS Jazzy 全量离线测试
-        └── ros-runtime.yml  原型消息生成、ROS 构建与通信冒烟测试
+        ├── ci.yml           调用组织仓 ZQU-Foray/.github 可复用 CI 工作流（ROS 2 Humble）
+        ├── skills.yml       启用行为树的 ROS 2 Humble 全量离线测试
+        └── ros-runtime.yml  ROS 2 Humble 原型消息生成、ROS 构建与通信冒烟测试
 ```
 
 > P3/M1 提供可选 ROS 原型节点；尚无真实 Nav2 或 MCU 执行适配器。

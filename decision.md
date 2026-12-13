@@ -2,6 +2,26 @@
 
 ## Decision
 
+Date: 2026-12-13
+
+Context: PR #6（`feat/rmul2027-m3a-realmap` → `dev`）审阅要求全队统一 ROS 2 版本为 **Humble**，同时 `origin/dev` 于 2026-12-11 合入 `03f5bd6` 将 `.github/workflows/ci.yml` 切换为组织仓可复用工作流（`ZQU-Foray/.github/.github/workflows/ci-*.yml@main`，其中 `ci-ros2.yml` 运行于 `ubuntu-22.04` / `container: ros:humble`）。实测确认 ROS 2 Humble 官方 `rosdep` 已将 `behaviortree_cpp` 解析为 `ros-humble-behaviortree-cpp`（`4.11.1`），可直接满足本仓 BT.CPP >= 4 要求。
+
+Decision:
+1. 合并最新 `origin/dev`（`03f5bd6`）同步组织可复用 `ci.yml` 入口（保持与 `origin/dev` 零差异）；
+2. 将 `.github/workflows/skills.yml` 与 `.github/workflows/ros-runtime.yml` 全部由 `ubuntu-24.04` / `ros:jazzy` 统一切换为 `ubuntu-22.04` / `ros:humble` + `ros-humble-behaviortree-cpp`；
+3. 将 `README.md`、`tree.md`、`integration.md`、`plan.md` 中的活跃构建指令、依赖说明与 CI 边界统一更新为 **ROS 2 Humble**（历史日期实测记录如实保留），并同步补充 `tick_period_ms`（默认 50 ms）ROS 参数文档。
+
+Breaking Changes: 无代码或消息接口变更；本地及 CI 默认 ROS 2 发行版统一为 **Humble（Ubuntu 22.04）**。
+
+Validation: 2026-12-13 在全新搭建的 **Ubuntu 22.04.5 LTS + ROS 2 Humble** 开发机（`ubuntu22-vm`，4 vCPU / 7.7 GiB）上同时验证了自定义 BT4 源码前缀（`/opt/btcpp4` `4.6.2`）与官方 `apt` 包（`ros-humble-behaviortree-cpp` `4.11.1`）：
+- **完全复现组织 `ci-ros2.yml`**（`~/diesel_build/ci_humble`，`colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release`）：`AUTO` 自动启用 `SKILLS=TRUE, ROS=TRUE` 与 `behaviortree_cpp::behaviortree_cpp`；`ros2 pkg prefix` / `executables` 正常（3 个可执行文件）；`colcon test` **11/11 PASS**、`require-tests` awk 断言通过、`smoke_ros_runtime.py` OK，残余节点 `0`；
+- **独立 `/opt/btcpp4` 前缀验证**（`~/diesel_build/humble_auto`）：`readelf -d` 确认 `RUNPATH: [$ORIGIN:$ORIGIN/..:/opt/ros/humble/lib:/opt/btcpp4/lib]`，`ctest` **11/11 PASS**（`0.70 s`），`smoke_ros_runtime.py` OK（`1.939 s`）；
+- **复现 `skills.yml`**（`/tmp/diesel-skills-build`，`-DDIESEL_BUILD_SKILLS=ON`）：`ctest` **11/11 PASS**（`0.79 s`）；
+- **`M3-A` 全链路（官方 Humble BT4 4.11.1 + `diesel_navigation`）**：`ctest` **13/13 PASS**（`7.04 s`）、`diesel_real_map_demo` 4 场景 0 碰撞 + `analyze_trace.py` 正常、`pytest` **3/3 PASS**（`0.21 s`）、`smoke_ros_runtime.py` OK（`1.926 s`）、`smoke_diesel_ros_runtime.py` PASS，残余节点 `0`；
+- **全量门禁**：`clang-format 23.1.5` 44/44 PASS、`black 26.10.1` 6/6 PASS、`ruff check --isolated .` PASS、`verify_m1.py` PASS、`check_naming.sh` `rc=0`。
+
+## Decision
+
 Date: 2026-12-08
 
 Context: 结合 ZQU-Foray Discussion #15（`diesel_ws` 集成构建与 Humble 对齐自查），明确两项 `diesel_decision` 合入前置阻断项：

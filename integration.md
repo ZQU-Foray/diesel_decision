@@ -3,9 +3,9 @@
 当前外部导航、自瞄尚未完成。本清单用于和模块负责人确认需求，不冻结话题、消息
 或平台协议，不表示对应仓已承诺实现。正式定义应收敛到 `diesel_interfaces`，以该仓已生成消息及规范文件为准。
 
-## 当前 dev 基线核实（2026-12-08）
+## 当前 dev 基线核实（2026-12-13）
 
-按 `ZQU-Foray` 各仓 `dev` 远端与 Discussion #15 对齐后的基线记录如下：`diesel_interfaces` `f9fbc30`（v1.0.0 接口契约冻结于 `9235f49`）、`diesel_platform` `33fc638`、`diesel_localization` `b46a106`、`diesel_navigation` `7e03dd4`（C++ 核心代码自 `66c2e5a` 延续）、`diesel_vision_backend` `11c2d10`、`diesel_simulation` `08c1756`、`diesel_ws` `900c26c`。决策仓已完成 `AUTO`/`ON`/`OFF` 零参数 `colcon build` 自适应开关与安装产物 RPATH 硬化以配合 `diesel_ws` Humble 集成构建；下表契约映射仍待与冻结后的 `diesel_interfaces` v1.0.0 逐字段对齐升级。
+按 `ZQU-Foray` 各仓 `dev` 远端与 Discussion #15 对齐后的基线记录如下：`diesel_interfaces` `448ba54`（v1.0.0 视觉接口契约冻结于 `9235f49`）、`diesel_platform` `f09c0ff`、`diesel_localization` `5590fb1`、`diesel_navigation` `2f47e9f`、`diesel_vision_backend` `cae7f5f`、`diesel_simulation` `08c1756`、`diesel_ws` `a8c0a19`。决策仓已统一至 **Ubuntu 22.04 + ROS 2 Humble**（兼容 `ros-humble-behaviortree-cpp` 4.11.1 与自定义 BT4 前缀），并完成 `AUTO`/`ON`/`OFF` 零参数 `colcon build` 自适应开关与安装产物 RPATH 硬化以配合 `diesel_ws` 集成构建；下表契约映射仍待与冻结后的 `diesel_interfaces` 逐字段对齐升级。
 
 ## M1 跨仓接口诉求清单（2026-12-06 核对 2027 通信协议 V1.0.0 与各仓源码）
 

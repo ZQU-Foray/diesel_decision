@@ -25,6 +25,7 @@
 - [x] Commit 3：新增真实 STEP 地图全链路闭环测试 `test/real_map_integration_test.cpp` 与中文诊断 CLI `examples/real_map_demo.cpp`（4 场景 + 黑匣子导出）
 - [x] 本机 `clang-format` / `ruff` / GCC 15 全量严检与 Ubuntu ROS 2 Jazzy `~/diesel_build/diesel_m3a` `colcon build` + `ctest` **13/13 PASS**（22.81 s）+ `diesel_real_map_demo` + `analyze_trace.py` + 两项 ROS 冒烟实测验收（2026-12-07 用户截图确认）
 - [x] 完成 Discussion #15 就绪改造：`CMakeLists.txt` 改为 `AUTO`/`ON`/`OFF` 自适应 + `$ORIGIN/..` RPATH 硬化；清零全仓 `check_naming.sh` 命名残留并对齐文档漂移（2026-12-08 Ubuntu 四矩阵 `ws_auto` 11/11、`OFF/OFF` 6/6、无 BT4 降级 6/6、`diesel_m3a` 13/13 + 3/3 pytest + 双 ROS 冒烟 + `clang-format 23.1.5` / `black` / `ruff` / `check_naming.sh` 全绿）
+- [x] 响应 PR #6 审阅完成全仓 **ROS 2 Humble** 统一：合并 `origin/dev`（`03f5bd6` 组织可复用 `ci.yml`），将 `skills.yml` / `ros-runtime.yml` 与文档统一至 `ubuntu-22.04` + `ros:humble` + `ros-humble-behaviortree-cpp`（4.11.1），并在全新 Ubuntu 22.04.5 LTS + ROS 2 Humble 开发机通过 `ci-ros2.yml` 复现（11/11）、`skills.yml`（11/11）、`M3-A`（13/13 + 3/3 pytest + 双冒烟）与全量静态门禁（2026-12-13）
 
 ## M2.5：策略精调与黑匣子中文复盘工具（2026-12-06 启动）
 
@@ -297,7 +298,7 @@ P3 源码仍在同一工作区维护，Ubuntu 使用独立 `~/diesel_build/p3` �
 
 ## 当前 Agent State
 
-M3A_READY_FOR_DIESEL_WS_INTEGRATION
+M3A_HUMBLE_UNIFIED_AND_VERIFIED
 
 ## Before Snapshot
 
