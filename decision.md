@@ -14,7 +14,11 @@ Decision: 在独立功能分支 `feat/rmul2027-onboard-prep` 实施 M3.5 纯 C++
 
 Breaking Changes: 无破坏性 API 或消息变更；所有新增字段均提供向后兼容默认值（`target_structured_valid=false`、`target_z_m=0.0`、`target_vx/vy=0.0`、`enemy_velocity_lookahead_s=0.35`）。
 
-Validation: 本条为需求与架构冻结记录，代码实现与 Ubuntu 22.04 ROS 2 Humble 全量测试结果将于后续提交回填。
+Validation: 2026-12-19 在 `ubuntu22-vm`（Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp 4.11.1`）完成全量编译、单测、实图与门禁实测：
+- **核心严检（`-Wall -Wextra -Wpedantic`, Release）**：零警告编译通过，核心 `ctest` 7/7 PASS（`0.49 s`）；
+- **Suite A（`ci-ros2.yml` Humble `AUTO` `colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release`）**：`colcon test` **12/12 PASS**（`0.83 s`，含 `diesel_local_costmap_query_test`）、`colcon test-result --all` 0 错误/失败/跳过、`smoke_ros_runtime.py` **OK**（`2.051 s`），残余节点 `0`；
+- **Suite B（`M3-A` Release + `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation>`）**：`ctest` **14/14 PASS**（`6.74 s`，含 `diesel_real_map_integration_test` `5.94 s`，在官方 512×352 `rmul_2027.pgm` 上通过 `LocalCostmapQuery + DefendPointScorer` 动态避障验证）、`diesel_real_map_demo` 4 场景 0 碰撞、`smoke_ros_runtime.py` **OK**（`4.558 s`）、`smoke_diesel_ros_runtime.py` **PASS**，残余节点 `0`；
+- **静态门禁与 Python 单测**：`clang-format 23.1.5` 47/47 文件 0 差异、`black 26.10.1` 6/6 文件 0 差异、`ruff check --isolated .` PASS、`check_naming.sh` `rc=0`、`verify_m1.py` 5/5 PASS、`python3 -m pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.08 s`）。
 
 ## Decision
 

@@ -9,7 +9,7 @@
 - [x] Commit 1：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.5 需求与工程决策
 - [x] Commit 2：实现纯 C++17 `LocalCostmapQuery`（`OccupancyGrid2D` 精确欧氏膨胀 + `DynamicObstacleCircle` 500 ms TTL/空数组清空/重复时间戳不续期/全量 fail-closed）与 `diesel_local_costmap_query_test`，并补充真实 STEP 地图验证与 `tree.md` 同步
 - [x] Commit 3：升级结构化视觉目标语义（`types.hpp` fail-closed 枚举与字段、`StateEstimator` 本地 IFF/Heavy42mm/高台识别、L5-b/a/c 高台禁追击留守可射击、`DefendPointScorer` 速度提前量与蓝方对称）及回归单测
-- [ ] Ubuntu 22.04.5 + ROS 2 Humble 全量实测验收（`ci-ros2.yml` `AUTO` 复现 + `M3-A` Release + `ctest` + `pytest` + 双 ROS 冒烟 + `clang-format`/`black`/`ruff`/`check_naming.sh`/`verify_m1.py`）并回填实测数据
+- [x] Ubuntu 22.04.5 + ROS 2 Humble 全量实测验收（`ci-ros2.yml` `AUTO` **12/12 PASS** `0.83 s` + `smoke_ros_runtime.py` OK `2.051 s`；`M3-A` Release **14/14 PASS** `6.74 s` + `diesel_real_map_demo` 4 场景 0 碰撞 + 双 ROS 冒烟 PASS + `pytest` **3/3 PASS** `0.08 s`；`clang-format 23.1.5` 47/47、`black 26.10.1` 6/6、`ruff`、`check_naming.sh` `rc=0`、`verify_m1.py` 全绿，2026-12-19 实测）
 
 ## PR #3 / PR #4 审阅缺陷清零（2026-12-07，整合于 `feat/rmul2027-m3a-realmap`）
 
@@ -308,13 +308,13 @@ P3 源码仍在同一工作区维护，Ubuntu 使用独立 `~/diesel_build/p3` �
 
 ## 当前 Agent State
 
-M3A_HUMBLE_UNIFIED_AND_VERIFIED
+M3_5_ONBOARD_PREP_HUMBLE_VERIFIED
 
 ## Before Snapshot
 
 历史基线 commit hash: 300b886（恢复前记录）
 M1 分支起点 commit hash: 750fde5
-当前分支: feat/rmul2027-m3a-realmap（合并 PR #2 核心修复与 PR #3/#4 全部已核实缺陷修复）
+当前分支: feat/rmul2027-onboard-prep（切自 PR #6 已审阅基线 cde6cf8，含 M3.5 LocalCostmapQuery 与结构化视觉语义预置）
 P5 基线提交: ae2e2aa；Ubuntu p5 五组 CTest 和 ROS 冒烟测试通过（用户截图）。
 P6 功能提交: 15324fc；全新 p7 目录编译并通过 CTest 6/6。先前 p6 构建的技能测试异常，
 可能与旧环境或产物混用有关；未经定位，不记录为已确认根因。

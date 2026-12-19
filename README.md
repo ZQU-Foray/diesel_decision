@@ -43,6 +43,17 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
        并对异常超速做 `6.0 m/s` 物理上限钳位），再统一经 `to_canonical_pose` 镜像至红方标准系（天然保持蓝方速度反向对称）；
        非有限速度自动安全回落至当前目标位置。
 
+> **M3.5 全量实测基线（2026-12-19，`ubuntu22-vm` Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp 4.11.1`，分支 `feat/rmul2027-onboard-prep`）**：
+> - **Suite A（`ci-ros2.yml` Humble `AUTO` `colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release`）**：
+>   `colcon test` **12/12 PASS**（`0.83 s`，含 `#5 diesel_local_costmap_query_test` `0.02 s`，`0 errors / 0 failures / 0 skipped`）、
+>   `smoke_ros_runtime.py` **OK**（`2.051 s`）、残余节点 `0`；
+> - **Suite B（`M3-A` Release + `-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation>`）**：
+>   `ctest` **14/14 PASS**（`6.74 s`，含 `#6 diesel_local_costmap_query_test` 与 `#14 diesel_real_map_integration_test` `5.94 s`，
+>   在官方 512×352 @ `0.025 m` `rmul_2027.pgm` 上验证无 `NavEngine` 时的 `LocalCostmapQuery + DefendPointScorer` 动态避障）、
+>   `diesel_real_map_demo` 4 场景全程 0 碰撞、`smoke_ros_runtime.py` **OK**（`4.558 s`）、`smoke_diesel_ros_runtime.py` **PASS**、残余节点 `0`；
+> - **静态门禁与 Python 单测**：`clang-format 23.1.5` 47/47 文件 0 差异、`black 26.10.1` 6/6 文件 0 差异、
+>   `ruff check --isolated .` PASS、`check_naming.sh` `rc=0`、`verify_m1.py` 5/5 PASS、`python3 -m pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.08 s`）。
+
 ## M3-A：真实 RMUL 2027 STEP 地图全链路闭环与动态障碍联调（2026-12-06 冻结）
 
 在 M2.5（`feat/rmul2027-m2-tuning`，12/12 CTest 与 6/6 CI 全绿）基础上，接入兄弟仓 `diesel_navigation`
