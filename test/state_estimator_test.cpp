@@ -337,6 +337,145 @@ void test_hurt_dps_and_tunnel_detection()
             "blue sentry in lower tunnel must detect tunnel corridor and buff");
 }
 
+void test_structured_vision_local_iff_heavy_and_elevation()
+{
+    StateEstimator estimator;
+    DecisionConfig config;
+
+    // 1. 红哨兵 (7) 锁定蓝方 42mm 重装（Tracking + 置信度达标 + map 系 +
+    // 地面层）：
+    //    本地 IFF 推导 enemy_confirmed=true 且识别 target_is_heavy_42mm。
+    auto w = base_world(3000);
+    w.target_structured_valid = true;
+    w.target_armor_color = TargetArmorColor::Blue;
+    w.target_robot_type = TargetRobotType::Heavy42mm;
+    w.target_track_state = TargetTrackState::Tracking;
+    w.target_goal = NavigationGoal{"map", 7.2, 4.0, 0.0};
+    w.target_timestamp_ms = 2920;
+    w.target_z_m = 0.10;
+    w.target_confidence = 0.85;
+    estimator.update(w, 3000, config);
+    require(w.enemy_visible && w.enemy_confirmed &&
+                w.derived.target_is_heavy_42mm &&
+                !w.derived.target_on_elevated_platform,
+            "red sentry tracking blue heavy42mm on ground must confirm enemy");
+
+    // 2. 蓝哨兵 (107) 锁定红方高台步兵（z = 0.55 m >= 0.35 m）：
+    //    本地 IFF 确认敌方并标记 target_on_elevated_platform=true。
+    auto bw = base_world(3100);
+    bw.hardware.robot_id = 107;
+    bw.target_structured_valid = true;
+    bw.target_armor_color = TargetArmorColor::Red;
+    bw.target_robot_type = TargetRobotType::Infantry;
+    bw.target_track_state = TargetTrackState::Tracking;
+    bw.target_goal = NavigationGoal{"map", 4.8, 4.0, 0.0};
+    bw.target_timestamp_ms = 3050;
+    bw.target_z_m = 0.55;
+    bw.target_confidence = 0.90;
+    estimator.update(bw, 3100, config);
+    require(bw.enemy_visible && bw.enemy_confirmed &&
+                !bw.derived.target_is_heavy_42mm &&
+                bw.derived.target_on_elevated_platform,
+            "blue sentry tracking elevated red target must confirm & mark "
+            "elevated");
+
+    // 3. 各种 fail-closed 场景必须清除历史残留 enemy_confirmed：
+    // (a) 未知颜色 (0)；(b) 友军颜色；(c) Detecting / TempLost / Lost；
+    // (d) 低置信度 / NaN 置信度；(e) 过期时间戳；(f) 非 map 坐标系；(g) NaN z；
+    // (h) 本机未知阵营。
+    auto make_pre_confirmed = [&]() {
+        auto s = base_world(4000);
+        s.enemy_visible = true;
+        s.enemy_confirmed = true;
+        s.target_structured_valid = true;
+        s.target_armor_color = TargetArmorColor::Blue;
+        s.target_robot_type = TargetRobotType::Infantry;
+        s.target_track_state = TargetTrackState::Tracking;
+        s.target_goal = NavigationGoal{"map", 7.0, 4.0, 0.0};
+        s.target_timestamp_ms = 3950;
+        s.target_z_m = 0.05;
+        s.target_confidence = 0.90;
+        return s;
+    };
+
+    auto s_unknown = make_pre_confirmed();
+    s_unknown.target_armor_color = TargetArmorColor::Unknown;
+    estimator.update(s_unknown, 4000, config);
+    require(!s_unknown.enemy_visible && !s_unknown.enemy_confirmed,
+            "Unknown armor color must fail-closed");
+
+    auto s_friendly = make_pre_confirmed();
+    s_friendly.target_armor_color = TargetArmorColor::Red;
+    estimator.update(s_friendly, 4000, config);
+    require(!s_friendly.enemy_visible && !s_friendly.enemy_confirmed,
+            "friendly armor color must fail-closed");
+
+    auto s_detecting = make_pre_confirmed();
+    s_detecting.target_track_state = TargetTrackState::Detecting;
+    estimator.update(s_detecting, 4000, config);
+    require(s_detecting.enemy_visible && !s_detecting.enemy_confirmed,
+            "Detecting track state must be visible but not confirmed");
+
+    auto s_templost = make_pre_confirmed();
+    s_templost.target_track_state = TargetTrackState::TempLost;
+    estimator.update(s_templost, 4000, config);
+    require(s_templost.enemy_visible && !s_templost.enemy_confirmed,
+            "TempLost track state must not confirm enemy");
+
+    auto s_lost = make_pre_confirmed();
+    s_lost.target_track_state = TargetTrackState::Lost;
+    estimator.update(s_lost, 4000, config);
+    require(!s_lost.enemy_visible && !s_lost.enemy_confirmed,
+            "Lost track state must clear both visible and confirmed");
+
+    auto s_low_conf = make_pre_confirmed();
+    s_low_conf.target_confidence = 0.49;
+    estimator.update(s_low_conf, 4000, config);
+    require(s_low_conf.enemy_visible && !s_low_conf.enemy_confirmed,
+            "confidence below threshold must not confirm enemy");
+
+    auto s_nan_conf = make_pre_confirmed();
+    s_nan_conf.target_confidence = std::numeric_limits<double>::quiet_NaN();
+    estimator.update(s_nan_conf, 4000, config);
+    require(!s_nan_conf.enemy_confirmed, "NaN confidence must fail-closed");
+
+    auto s_stale = make_pre_confirmed();
+    s_stale.target_timestamp_ms = 3700; // 300 ms > 250 ms
+    estimator.update(s_stale, 4000, config);
+    require(!s_stale.enemy_visible && !s_stale.enemy_confirmed,
+            "stale structured target beyond 250ms must fail-closed");
+
+    auto s_bad_frame = make_pre_confirmed();
+    s_bad_frame.target_goal->frame_id = "camera_optical_frame";
+    estimator.update(s_bad_frame, 4000, config);
+    require(!s_bad_frame.enemy_visible && !s_bad_frame.enemy_confirmed,
+            "non-map frame target must fail-closed");
+
+    auto s_nan_z = make_pre_confirmed();
+    s_nan_z.target_z_m = std::numeric_limits<double>::quiet_NaN();
+    estimator.update(s_nan_z, 4000, config);
+    require(!s_nan_z.enemy_visible && !s_nan_z.enemy_confirmed,
+            "NaN target_z_m in structured mode must fail-closed");
+
+    auto s_unknown_self = make_pre_confirmed();
+    s_unknown_self.hardware.robot_id = 0;
+    s_unknown_self.hardware.team_side = TeamSide::Unknown;
+    estimator.update(s_unknown_self, 4000, config);
+    require(!s_unknown_self.enemy_visible && !s_unknown_self.enemy_confirmed,
+            "Unknown self team_side must fail-closed local IFF");
+
+    // 4. 向后兼容：target_structured_valid=false 时保留既有 enemy_confirmed
+    // 语义。
+    auto legacy = base_world(4100);
+    legacy.enemy_visible = true;
+    legacy.enemy_confirmed = true;
+    legacy.target_robot_id = 1;
+    estimator.update(legacy, 4100, config);
+    require(legacy.enemy_visible && legacy.enemy_confirmed &&
+                legacy.derived.target_is_heavy_42mm,
+            "legacy unstructured snapshot must remain backward compatible");
+}
+
 } // 匿名命名空间
 
 int main()
@@ -347,6 +486,7 @@ int main()
         test_explicit_dead_stays_fail_closed_against_lagged_hp();
         test_central_progress_estimator();
         test_hurt_dps_and_tunnel_detection();
+        test_structured_vision_local_iff_heavy_and_elevation();
         std::cout << "diesel_state_estimator_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {

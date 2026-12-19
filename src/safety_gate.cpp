@@ -158,7 +158,8 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
     case Skill::Pursue: {
         if (!world.navigation_available || !world.enemy_visible ||
             !world.enemy_confirmed || world.ammo <= 0 ||
-            world.hp_ratio <= config.retreat_hp_ratio) {
+            world.hp_ratio <= config.retreat_hp_ratio ||
+            is_target_elevated(world, config)) {
             return safe_hold(DecisionReason::MaskedAction);
         }
         const bool pursue_expired = state.short_pursue_active &&

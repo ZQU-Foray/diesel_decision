@@ -14,8 +14,6 @@ namespace {
 constexpr double kSafeControlLead = 120.0;
 // 残局连续权重判定为 EndgameHoldCentral / BurstFull 的诊断阈值。
 constexpr double kEndgameDiagnosticThreshold = 0.45;
-// 2027 协议附录二（79 页）：1 号为重装机器人（42mm 单发 200 伤）。
-constexpr std::uint8_t kHeavyRobotNumber = 1;
 // 进出 820 mm 隧道沿穿越主轴（X 方向）的对正缓冲余量：车体半宽 0.30 m + 0.05
 // m。 仅沿 X 轴外扩，不向南北实体高地墙外扩，避免复活动线或高地南侧被误锁
 // AlignStraight。
@@ -151,8 +149,7 @@ AimPolicy select_aim_policy(Skill skill, const WorldSnapshot &world)
         if (world.central_zone.enemy_activating) {
             return AimPolicy::PreferZoneIntruder;
         }
-        if (world.target_robot_id == kHeavyRobotNumber ||
-            world.derived.heavy_hit_recent) {
+        if (is_heavy_42mm_target(world) || world.derived.heavy_hit_recent) {
             return AimPolicy::PreferHeavy42mm;
         }
         return AimPolicy::PreferLowHp;
@@ -189,8 +186,8 @@ FirePolicy select_fire_policy(Skill skill, const WorldSnapshot &world,
     if (world.ammo <= config.conserve_ammo_threshold && !endgame) {
         return FirePolicy::Conserve;
     }
-    const bool heavy_threat = world.target_robot_id == kHeavyRobotNumber ||
-                              world.derived.heavy_hit_recent;
+    const bool heavy_threat =
+        is_heavy_42mm_target(world) || world.derived.heavy_hit_recent;
     if (world.derived.has_tunnel_cooling_buff ||
         world.central_zone.enemy_activating ||
         skill == Skill::RecaptureCentral || endgame || heavy_threat) {

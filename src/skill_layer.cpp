@@ -1,6 +1,7 @@
 #include "diesel/decision/decision.hpp"
 #include "diesel/decision/state_estimator.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace diesel::decision {
@@ -8,8 +9,14 @@ namespace diesel::decision {
 bool short_pursue_target_safe(const WorldSnapshot &world, std::uint64_t now_ms,
                               const DecisionConfig &config)
 {
-    if (!world.target_goal || !channel_fresh(true, world.target_timestamp_ms,
-                                             now_ms, config.max_pose_age_ms)) {
+    // 哨兵底盘不上台：高台或高度非有限目标一律禁止底盘追击（云台射击不受影响）。
+    if (is_target_elevated(world, config)) {
+        return false;
+    }
+    const std::uint64_t max_age_ms =
+        std::min(config.max_pose_age_ms, config.max_target_age_ms);
+    if (!world.target_goal ||
+        !channel_fresh(true, world.target_timestamp_ms, now_ms, max_age_ms)) {
         return false;
     }
     const auto &goal = *world.target_goal;
@@ -92,7 +99,8 @@ ActionMask compute_action_mask(const WorldSnapshot &world, std::uint64_t now_ms,
     mask.set(Skill::Patrol, world.navigation_available);
     mask.set(Skill::Pursue, world.navigation_available && world.enemy_visible &&
                                 world.enemy_confirmed && world.ammo > 0 &&
-                                world.hp_ratio > config.retreat_hp_ratio);
+                                world.hp_ratio > config.retreat_hp_ratio &&
+                                !is_target_elevated(world, config));
     return mask;
 }
 
@@ -166,7 +174,8 @@ ActionMask compute_action_mask(const WorldSnapshot &world,
     mask.set(Skill::Patrol, world.navigation_available);
     mask.set(Skill::Pursue, world.navigation_available && world.enemy_visible &&
                                 world.enemy_confirmed && world.ammo > 0 &&
-                                world.hp_ratio > config.retreat_hp_ratio);
+                                world.hp_ratio > config.retreat_hp_ratio &&
+                                !is_target_elevated(world, config));
     return mask;
 }
 

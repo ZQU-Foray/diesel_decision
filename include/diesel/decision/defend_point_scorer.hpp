@@ -34,6 +34,9 @@ struct DefendScorerConfig {
     double min_safe_enemy_distance_m = 1.2;
     // 代价高于此阈值的膨胀贴墙点硬过滤。
     double max_acceptable_cost = 0.75;
+    // 敌方目标水平速度短时提前量（秒）：对齐 42mm 典型弹道飞行/响应延迟 0.35
+    // s， 设为 0.0 可关闭速度预测；非有限速度自动安全回落至当前目标位置。
+    double enemy_velocity_lookahead_s = 0.35;
 
     // 各项评分权重（原型标定值，无量纲）。
     double weight_clearance = 40.0;

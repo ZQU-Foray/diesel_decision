@@ -169,6 +169,18 @@ void test_configuration_and_isolation()
     bad_zone.high_threat_retreat_hp_ratio = 1.2;
     expect(run_decision(world, 1000, first, bad_zone), Skill::Hold,
            DecisionReason::InvalidConfig);
+    bad_zone = DecisionConfig{};
+    bad_zone.elevated_target_z_threshold_m = 0.0;
+    expect(run_decision(world, 1000, first, bad_zone), Skill::Hold,
+           DecisionReason::InvalidConfig);
+    bad_zone = DecisionConfig{};
+    bad_zone.min_target_confidence = 1.5;
+    expect(run_decision(world, 1000, first, bad_zone), Skill::Hold,
+           DecisionReason::InvalidConfig);
+    bad_zone = DecisionConfig{};
+    bad_zone.max_target_age_ms = 0;
+    expect(run_decision(world, 1000, first, bad_zone), Skill::Hold,
+           DecisionReason::InvalidConfig);
     first = DecisionState{};
     require(!first.retreat_active, "explicit reset must start a new session");
 }

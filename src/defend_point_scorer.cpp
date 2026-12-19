@@ -34,7 +34,10 @@ bool valid_config(const DefendScorerConfig &cfg)
            std::isfinite(cfg.min_safe_enemy_distance_m) &&
            cfg.min_safe_enemy_distance_m >= 0.0 &&
            std::isfinite(cfg.max_acceptable_cost) &&
-           cfg.max_acceptable_cost >= 0.0 && cfg.max_acceptable_cost <= 1.0;
+           cfg.max_acceptable_cost >= 0.0 && cfg.max_acceptable_cost <= 1.0 &&
+           std::isfinite(cfg.enemy_velocity_lookahead_s) &&
+           cfg.enemy_velocity_lookahead_s >= 0.0 &&
+           cfg.enemy_velocity_lookahead_s <= 2.0;
 }
 
 std::optional<double>
@@ -131,8 +134,28 @@ std::vector<ScoredDefendCandidate> DefendPointScorer::score_all(
     std::optional<NavigationGoal> canonical_enemy;
     if (world.enemy_visible && world.enemy_confirmed && world.target_goal &&
         finite_goal(*world.target_goal)) {
+        NavigationGoal predicted_map_enemy = *world.target_goal;
+        // 若视觉提供有限 map 系水平速度，则在镜像前先叠加短时提前量（默认 0.35
+        // s， 对齐 42mm 弹道飞行/响应窗）；经 to_canonical_pose
+        // 后蓝方速度天然保持 180° 反向对称。
+        if (scorer_config.enemy_velocity_lookahead_s > 0.0 &&
+            std::isfinite(world.target_vx_mps) &&
+            std::isfinite(world.target_vy_mps)) {
+            // 物理速度钳位上限（6.0 m/s，远高于 RMUL 机器人 3.5–4.5 m/s
+            // 极速），防脏观测甩飞。
+            constexpr double kMaxPlausibleEnemySpeedMps = 6.0;
+            const double speed =
+                std::hypot(world.target_vx_mps, world.target_vy_mps);
+            const double scale = speed > kMaxPlausibleEnemySpeedMps
+                                     ? (kMaxPlausibleEnemySpeedMps / speed)
+                                     : 1.0;
+            predicted_map_enemy.x += world.target_vx_mps * scale *
+                                     scorer_config.enemy_velocity_lookahead_s;
+            predicted_map_enemy.y += world.target_vy_mps * scale *
+                                     scorer_config.enemy_velocity_lookahead_s;
+        }
         canonical_enemy =
-            to_canonical_pose(*world.target_goal, side, policy.field_length_m,
+            to_canonical_pose(predicted_map_enemy, side, policy.field_length_m,
                               policy.field_width_m);
     }
     const auto threat_bearing = compute_threat_bearing_rad(

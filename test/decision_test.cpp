@@ -484,6 +484,69 @@ void test_reason_follows_winner_and_names()
             "unknown reason must have a diagnostic fallback");
 }
 
+void test_elevated_target_blocks_pursue_keeps_fire_and_heavy_type()
+{
+    // 1. 2027 开局后中央区驻守：高台 42mm 目标（z=0.50 m >= 0.35 m）即使在 2.5
+    // m
+    //    短追半径内也必须禁止 Pursue（哨兵不上台），但留守 DefendCentral 仍保持
+    //    AimPolicy::PreferHeavy42mm + FirePolicy::BurstFull 对高台输出。
+    DecisionConfig cfg;
+    cfg.opening_enabled = true;
+    DecisionState state;
+    state.opening_complete = true;
+
+    auto w = normal_world(5000);
+    w.central_zone.valid = true;
+    w.central_zone.timestamp_ms = 4500;
+    w.central_zone.control = ZoneControl::Ally;
+    w.central_zone.controlled_by_ally = true;
+    w.enemy_visible = true;
+    w.enemy_confirmed = true;
+    w.target_robot_type = TargetRobotType::Heavy42mm; // 不传 target_robot_id=1
+    w.target_goal = NavigationGoal{"map", 7.2, 4.0, 0.0};
+    w.target_timestamp_ms = 4950;
+    w.target_z_m = 0.50;
+
+    const auto elevated_defend = run_decision(w, 5000, state, cfg);
+    require(elevated_defend.skill == Skill::DefendCentral &&
+                elevated_defend.aim_policy == AimPolicy::PreferHeavy42mm &&
+                elevated_defend.fire_policy == FirePolicy::BurstFull,
+            "elevated Heavy42mm target must stay DefendCentral while keeping "
+            "PreferHeavy42mm + BurstFull");
+
+    // 2. 伪造 mask 强推 Pursue 追击高台目标，L5-c 安全门必须独立拦截为 Hold。
+    ActionMask forged;
+    forged.set(Skill::Hold, true);
+    forged.set(Skill::Pursue, true);
+    const auto clamped_elevated =
+        enforce_safety(w, state, forged,
+                       {Skill::Pursue, DecisionReason::ShortPursueActive,
+                        ChassisMode::FastMove, AimPolicy::PreferHeavy42mm,
+                        FirePolicy::BurstFull},
+                       5000, cfg);
+    require(clamped_elevated.skill == Skill::Hold &&
+                clamped_elevated.reason == DecisionReason::MaskedAction,
+            "L5-c safety gate must reject forged Pursue on elevated target");
+
+    // 3. 通用模式（opening_enabled=false）同样拦截高台与 NaN z
+    // 追击，并保留火控。
+    DecisionConfig generic_cfg;
+    const auto elevated_patrol = run_decision(w, 5000, generic_cfg);
+    require(elevated_patrol.skill == Skill::Patrol &&
+                elevated_patrol.aim_policy == AimPolicy::PreferHeavy42mm &&
+                elevated_patrol.fire_policy == FirePolicy::BurstFull,
+            "generic mode must Patrol instead of Pursue for elevated target "
+            "while keeping aim & fire");
+
+    w.target_z_m = std::numeric_limits<double>::quiet_NaN();
+    require(!compute_action_mask(w, 5000, generic_cfg).allows(Skill::Pursue),
+            "NaN target_z_m must fail-closed block Pursue in action mask");
+    require(enforce_safety(w, forged, {Skill::Pursue, DecisionReason::Selected},
+                           5000, generic_cfg)
+                    .skill == Skill::Hold,
+            "NaN target_z_m must fail-closed block forged Pursue in L5-c");
+}
+
 } // 匿名命名空间
 
 int main()
@@ -496,6 +559,7 @@ int main()
         test_lifecycle_and_weakness_recovery();
         test_2027_dynamic_utility_and_short_pursue();
         test_reason_follows_winner_and_names();
+        test_elevated_target_blocks_pursue_keeps_fire_and_heavy_type();
         std::cout << "diesel_decision_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {

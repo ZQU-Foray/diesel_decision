@@ -62,6 +62,8 @@ class StateEstimator {
     void update_hurt_pressure(WorldSnapshot &world, std::uint64_t now_ms);
     void update_geometry_and_buffs(WorldSnapshot &world, std::uint64_t now_ms,
                                    const DecisionConfig &config);
+    void update_target_semantics(WorldSnapshot &world, std::uint64_t now_ms,
+                                 const DecisionConfig &config);
 
     bool has_seen_status_ = false;
     bool seen_dead_ = false;

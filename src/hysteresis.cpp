@@ -33,7 +33,13 @@ bool valid_config(const DecisionConfig &config)
            config.central_zone_radius_m > 0.0 &&
            config.ally_tunnel_corridor.valid() &&
            config.enemy_supply_forbidden.valid() &&
-           config.buffer_energy_eco_exit_j >= config.buffer_energy_eco_j;
+           config.buffer_energy_eco_exit_j >= config.buffer_energy_eco_j &&
+           config.max_target_age_ms > 0 &&
+           std::isfinite(config.elevated_target_z_threshold_m) &&
+           config.elevated_target_z_threshold_m > 0.0 &&
+           std::isfinite(config.min_target_confidence) &&
+           config.min_target_confidence >= 0.0 &&
+           config.min_target_confidence <= 1.0;
 }
 
 } // 匿名命名空间

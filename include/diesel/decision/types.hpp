@@ -170,6 +170,70 @@ enum class ZoneActivation : std::uint8_t {
 /// 2027 通信协议 0x0101 event_data_2（11 页）：控制区 2-bit 控制状态。
 enum class ZoneControl : std::uint8_t { Neutral = 0, Ally = 1, Enemy = 2 };
 
+/// 视觉目标装甲板颜色（0 = Unknown，严格 fail-closed，对齐
+/// diesel_interfaces#21）。
+enum class TargetArmorColor : std::uint8_t { Unknown = 0, Red = 1, Blue = 2 };
+
+/// 视觉目标机器人兵种（0 = Unknown，覆盖 2027 RMUL 3V3 兵种，对齐
+/// diesel_interfaces#21）。
+enum class TargetRobotType : std::uint8_t {
+    Unknown = 0,
+    Sentry = 1,
+    Infantry = 2,
+    Heavy42mm = 3
+};
+
+/// 视觉目标跟踪状态（0 = Lost，仅 Tracking 允许推导为已确认敌方目标）。
+enum class TargetTrackState : std::uint8_t {
+    Lost = 0,
+    Detecting = 1,
+    Tracking = 2,
+    TempLost = 3
+};
+
+constexpr const char *target_armor_color_name(TargetArmorColor color)
+{
+    switch (color) {
+    case TargetArmorColor::Unknown:
+        return "Unknown";
+    case TargetArmorColor::Red:
+        return "Red";
+    case TargetArmorColor::Blue:
+        return "Blue";
+    }
+    return "Unknown";
+}
+
+constexpr const char *target_robot_type_name(TargetRobotType type)
+{
+    switch (type) {
+    case TargetRobotType::Unknown:
+        return "Unknown";
+    case TargetRobotType::Sentry:
+        return "Sentry";
+    case TargetRobotType::Infantry:
+        return "Infantry";
+    case TargetRobotType::Heavy42mm:
+        return "Heavy42mm";
+    }
+    return "Unknown";
+}
+
+constexpr const char *target_track_state_name(TargetTrackState state)
+{
+    switch (state) {
+    case TargetTrackState::Lost:
+        return "Lost";
+    case TargetTrackState::Detecting:
+        return "Detecting";
+    case TargetTrackState::Tracking:
+        return "Tracking";
+    case TargetTrackState::TempLost:
+        return "TempLost";
+    }
+    return "Unknown";
+}
+
 struct CentralZoneObservation {
     bool valid = false;
     std::uint64_t timestamp_ms = 0; // 0x0101（1 Hz）换算至本机单调毫秒。
@@ -291,6 +355,12 @@ struct DerivedTacticalInfo {
     std::uint64_t weakness_invincible_remain_ms = 0;
     bool in_tunnel_corridor = false;      // 处于隧道狭窄走廊内，必须禁小陀螺。
     bool has_tunnel_cooling_buff = false; // 0x0204 显示持有冷却增益。
+    // 目标位于高台（z >= elevated_target_z_threshold_m
+    // 或非有限），哨兵不上台禁追击。
+    bool target_on_elevated_platform = false;
+    // 已确认目标识别为 2027 RMUL 1 号重装 42mm（兼容 robot_id==1 与
+    // Heavy42mm）。
+    bool target_is_heavy_42mm = false;
 };
 
 struct WorldSnapshot {
@@ -309,6 +379,20 @@ struct WorldSnapshot {
     std::optional<NavigationGoal> target_goal;
     std::uint64_t target_timestamp_ms = 0; // 与本机 now_ms 同域的目标接收时间。
     std::uint8_t target_robot_id = 0;      // 1=重装，3=步兵，7=哨兵，0=未知。
+
+    // 结构化视觉目标语义（对齐 diesel_interfaces#21 VisionTargetArray；
+    // 默认 target_structured_valid=false，保持既有原型调用方 100% 向后兼容）。
+    bool target_structured_valid = false;
+    TargetArmorColor target_armor_color = TargetArmorColor::Unknown;
+    TargetRobotType target_robot_type = TargetRobotType::Unknown;
+    TargetTrackState target_track_state = TargetTrackState::Lost;
+    // 目标在 map 坐标系中的高度 Z（米，默认地面 0.0 m；>= 0.35 m 视为高台）。
+    double target_z_m = 0.0;
+    // 目标在 map 坐标系中的水平速度（m/s，用于 DefendPointScorer 躲弹提前量）。
+    double target_vx_mps = 0.0;
+    double target_vy_mps = 0.0;
+    // 视觉目标检测/跟踪置信度 [0.0, 1.0]。
+    double target_confidence = 0.0;
 
     // 本机 map 坐标系位姿（由 diesel_localization 提供，pose_valid
     // 为唯一放行条件）。
@@ -515,7 +599,39 @@ struct DecisionConfig {
     std::uint16_t heat_soft_margin = 40;
     // 允许发弹量低于 200 切节流点射（初始 750，赛规表 3-5 第 21 页）。
     int conserve_ammo_threshold = 200;
+    // 结构化视觉目标新鲜度上限（毫秒，与定位/视觉 250 ms 看门狗一致）。
+    std::uint64_t max_target_age_ms = 250;
+    // 高台目标高度阈值（米）：2027 RMUL 高地台阶高度高于 0.35
+    // m，本队哨兵不上台，
+    // >= 该高度目标禁止底盘 Pursue（云台 AimPolicy / FirePolicy 不受影响）。
+    double elevated_target_z_threshold_m = 0.35;
+    // 结构化视觉目标确认置信度下限 [0.0, 1.0]（对齐 diesel_interfaces#21）。
+    double min_target_confidence = 0.50;
 };
+
+/// 统一判断目标是否属于 2027 RMUL 1 号重装 42mm 单位（协议附录二 1 号或
+/// Heavy42mm）。
+inline bool is_heavy_42mm_target(const WorldSnapshot &world)
+{
+    constexpr std::uint8_t kHeavyRobotId = 1;
+    return world.target_robot_id == kHeavyRobotId ||
+           world.target_robot_type == TargetRobotType::Heavy42mm ||
+           world.derived.target_is_heavy_42mm;
+}
+
+/// 判断目标是否处于哨兵底盘无法攀爬的高台（非有限 z 同样 fail-closed
+/// 拦截追击）。
+inline bool is_target_elevated(const WorldSnapshot &world,
+                               const DecisionConfig &config)
+{
+    if (world.derived.target_on_elevated_platform) {
+        return true;
+    }
+    if (!std::isfinite(world.target_z_m)) {
+        return true;
+    }
+    return world.target_z_m >= config.elevated_target_z_threshold_m;
+}
 
 /// 每台机器人单独持有，由同一调用线程维护；新会话可重新构造以重置。
 struct DecisionState {

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 using namespace diesel::decision;
@@ -194,6 +195,96 @@ void test_blue_side_mirroring_and_stability()
             "non-shift tick must keep previous defend goal via hysteresis");
 }
 
+void test_enemy_velocity_lookahead_symmetry_and_nan_fallback()
+{
+    DefendPointScorer scorer;
+    DecisionConfig policy;
+    policy.field_length_m = 12.0;
+    policy.field_width_m = 8.0;
+    policy.central_zone_center = {"map", 6.0, 4.0, 0.0};
+    policy.central_zone_radius_m = 1.2;
+
+    DefendScorerConfig cfg;
+    cfg.enable_ring_sampling = false;
+    cfg.enemy_velocity_lookahead_s = 0.50;
+
+    // 敌车位于 (7.5, 4.0) 且高速向北机动 (vx=0, vy=+4.0 m/s)：
+    // 0.5 s 后预测位于 (7.5, 6.0)（东北方向），相对 (6.0, 4.0)
+    // 切向更接近东南/西北， 相比静止时纯正东来袭应显著提高 (6.5, 3.5)
+    // 东南横移相对 (6.0, 4.7) 的得分。
+    const std::vector<NavigationGoal> pts = {
+        {"map", 6.5, 3.5, 0.0}, // 东南切向
+        {"map", 6.5, 4.5, 0.0}, // 东北（迎向敌方预测点）
+    };
+
+    WorldSnapshot red_w = base_world();
+    red_w.derived.under_fire = true;
+    red_w.enemy_visible = true;
+    red_w.enemy_confirmed = true;
+    red_w.target_goal = NavigationGoal{"map", 7.5, 4.0, 0.0};
+    red_w.target_vx_mps = 0.0;
+    red_w.target_vy_mps = 4.0;
+
+    const auto red_best =
+        scorer.select(red_w, policy, pts, NavigationGoal{"map", 6.0, 4.0, 0.0},
+                      true, {}, cfg);
+    require(
+        red_best.valid && std::abs(red_best.canonical_goal.x - 6.5) < 1e-6 &&
+            std::abs(red_best.canonical_goal.y - 3.5) < 1e-6,
+        "northbound enemy velocity lookahead must steer dodge away from NE");
+
+    // 蓝方 180° 完全对称场景：map 系目标位于 (4.5, 4.0)、速度反向 (0, -4.0
+    // m/s)， 标准系评分与选点必须与红方完全一致，且 map_goal 精确镜像。
+    WorldSnapshot blue_w = red_w;
+    blue_w.hardware.robot_id = 107;
+    blue_w.hardware.team_side = TeamSide::Blue;
+    blue_w.target_goal = NavigationGoal{"map", 4.5, 4.0, 0.0};
+    blue_w.target_vx_mps = 0.0;
+    blue_w.target_vy_mps = -4.0;
+
+    const auto blue_best =
+        scorer.select(blue_w, policy, pts, NavigationGoal{"map", 6.0, 4.0, 0.0},
+                      true, {}, cfg);
+    require(
+        blue_best.valid &&
+            std::abs(blue_best.canonical_goal.x - red_best.canonical_goal.x) <
+                1e-6 &&
+            std::abs(blue_best.canonical_goal.y - red_best.canonical_goal.y) <
+                1e-6 &&
+            std::abs(blue_best.total_score - red_best.total_score) < 1e-6 &&
+            std::abs(blue_best.map_goal.x - 5.5) < 1e-6 &&
+            std::abs(blue_best.map_goal.y - 4.5) < 1e-6,
+        "blue team velocity lookahead must be 180-degree symmetric with red");
+
+    // 非有限速度（NaN / Inf）必须安全回落至零速度当前目标位置，绝不产生 NaN
+    // 评分。
+    WorldSnapshot nan_v = red_w;
+    nan_v.target_vx_mps = std::numeric_limits<double>::quiet_NaN();
+    nan_v.target_vy_mps = std::numeric_limits<double>::infinity();
+    WorldSnapshot zero_v = red_w;
+    zero_v.target_vx_mps = 0.0;
+    zero_v.target_vy_mps = 0.0;
+
+    const auto nan_res =
+        scorer.select(nan_v, policy, pts, NavigationGoal{"map", 6.0, 4.0, 0.0},
+                      true, {}, cfg);
+    const auto zero_res =
+        scorer.select(zero_v, policy, pts, NavigationGoal{"map", 6.0, 4.0, 0.0},
+                      true, {}, cfg);
+    require(
+        nan_res.valid && std::isfinite(nan_res.total_score) &&
+            std::abs(nan_res.total_score - zero_res.total_score) < 1e-9,
+        "non-finite enemy velocity must fall back cleanly to current position");
+
+    // 非法提前量配置（负数或 NaN）必须返回空候选。
+    DefendScorerConfig bad_cfg = cfg;
+    bad_cfg.enemy_velocity_lookahead_s = -0.1;
+    require(
+        scorer.score_all(red_w, policy, pts, std::nullopt, false, {}, bad_cfg)
+            .empty(),
+        "negative velocity lookahead config must be rejected");
+}
+
 } // 匿名命名空间
 
 int main()
@@ -203,6 +294,7 @@ int main()
         test_42mm_lateral_evasion();
         test_armor_hurt_bearing_without_enemy_vision();
         test_blue_side_mirroring_and_stability();
+        test_enemy_velocity_lookahead_symmetry_and_nan_fallback();
         std::cout << "diesel_defend_point_scorer_test: PASS\n";
         return 0;
     } catch (const std::exception &error) {

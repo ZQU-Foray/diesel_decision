@@ -25,9 +25,9 @@
 │   ├── mock_world.py        循环演示当前意图的 ROS 状态发布器（diesel_mock_world）
 │   └── analyze_trace.py     纯 Python 标准库 JSONL 黑匣子中文复盘脚本
 ├── include/diesel/decision/
-│   ├── types.hpp            内部快照、2027 裁判分通道观测、4 通道意图、mask、原因与参数
-│   ├── state_estimator.hpp  红蓝自动镜像、复活虚弱推导、中央区进度与受击 DPS 估计器
-│   ├── defend_point_scorer.hpp 中央区动态候选点评分器与 CostQuery 地图代价抽象
+│   ├── types.hpp            内部快照、2027 裁判分通道与结构化视觉语义、4 通道意图、mask、原因与参数
+│   ├── state_estimator.hpp  红蓝自动镜像、复活虚弱推导、中央区进度、受击 DPS 与本地 IFF/高台识别估计器
+│   ├── defend_point_scorer.hpp 中央区动态候选点评分器、速度提前量与 CostQuery 地图代价抽象
 │   ├── local_costmap_query.hpp 纯 C++17 轻量 2D 局部膨胀代价查询器（静态栅格 + 动态障碍 500 ms TTL）
 │   ├── battle_sim.hpp       2027 RMUL 3V3 轻量 2D 对局仿真与蒙特卡洛基线接口
 │   ├── trace_logger.hpp     结构化 JSONL 决策黑匣子记录与序列化接口

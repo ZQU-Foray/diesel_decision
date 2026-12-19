@@ -135,6 +135,7 @@ void StateEstimator::update(WorldSnapshot &world, std::uint64_t now_ms,
     update_central_progress(world, now_ms, config);
     update_hurt_pressure(world, now_ms);
     update_geometry_and_buffs(world, now_ms, config);
+    update_target_semantics(world, now_ms, config);
 }
 
 void StateEstimator::update_lifecycle(WorldSnapshot &world,
@@ -385,6 +386,66 @@ void StateEstimator::update_geometry_and_buffs(WorldSnapshot &world,
                                           now_ms, config.max_medium_age_ms);
     world.derived.has_tunnel_cooling_buff =
         buff_fresh && world.hardware.cooling_buff > 0;
+}
+
+void StateEstimator::update_target_semantics(WorldSnapshot &world,
+                                             std::uint64_t now_ms,
+                                             const DecisionConfig &config)
+{
+    auto is_opposing_armor = [](TeamSide self_side,
+                                TargetArmorColor armor_color) {
+        if (self_side == TeamSide::Red) {
+            return armor_color == TargetArmorColor::Blue;
+        }
+        if (self_side == TeamSide::Blue) {
+            return armor_color == TargetArmorColor::Red;
+        }
+        // 未知阵营或越界枚举一律 fail-closed，绝不误判敌方。
+        return false;
+    };
+
+    if (world.target_structured_valid) {
+        // 对齐 diesel_interfaces#21：结构化视觉目标由决策在本地 fail-closed
+        // 推导敌我， 覆盖任何历史残留标志；仅当 Tracking + 新鲜 + 有限三维坐标
+        // + 置信度达标 + 异色阵营 时才置 enemy_confirmed = true。
+        const bool target_fresh = channel_fresh(
+            true, world.target_timestamp_ms, now_ms, config.max_target_age_ms);
+        const bool geom_valid = world.target_goal.has_value() &&
+                                !world.target_goal->frame_id.empty() &&
+                                world.target_goal->frame_id ==
+                                    config.central_zone_center.frame_id &&
+                                std::isfinite(world.target_goal->x) &&
+                                std::isfinite(world.target_goal->y) &&
+                                std::isfinite(world.target_goal->yaw) &&
+                                std::isfinite(world.target_z_m);
+        const bool conf_valid =
+            std::isfinite(world.target_confidence) &&
+            world.target_confidence >= config.min_target_confidence &&
+            world.target_confidence <= 1.0;
+        const bool visible_track =
+            world.target_track_state == TargetTrackState::Detecting ||
+            world.target_track_state == TargetTrackState::Tracking ||
+            world.target_track_state == TargetTrackState::TempLost;
+        const bool active_track =
+            world.target_track_state == TargetTrackState::Tracking;
+        const bool opposing = is_opposing_armor(world.hardware.team_side,
+                                                world.target_armor_color);
+
+        world.enemy_visible =
+            target_fresh && geom_valid && visible_track && opposing;
+        world.enemy_confirmed = target_fresh && geom_valid && active_track &&
+                                conf_valid && opposing;
+    }
+
+    const bool has_target = world.enemy_visible || world.enemy_confirmed;
+    world.derived.target_on_elevated_platform =
+        has_target &&
+        (!std::isfinite(world.target_z_m) ||
+         world.target_z_m >= config.elevated_target_z_threshold_m);
+    world.derived.target_is_heavy_42mm =
+        world.enemy_confirmed &&
+        (world.target_robot_id == 1 ||
+         world.target_robot_type == TargetRobotType::Heavy42mm);
 }
 
 } // 命名空间 diesel::decision
