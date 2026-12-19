@@ -2,6 +2,15 @@
 
 系统集成的阶段顺序、跨仓依赖和验收门槛见 [execution_plan.md](execution_plan.md)。后续执行以该文档为总路径，本文件继续记录逐阶段进度与证据。
 
+## M3.5：跨进程局部代价查询与结构化视觉语义预置（2026-12-19 启动）
+
+分支：`feat/rmul2027-onboard-prep`（切自 PR #6 已审阅基线 `cde6cf8`，与 PR #6 隔离，待 PR #6 合入 `dev` 后同步）。
+
+- [x] Commit 1：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.5 需求与工程决策
+- [ ] Commit 2：实现纯 C++17 `LocalCostmapQuery`（`OccupancyGrid2D` 精确欧氏膨胀 + `DynamicObstacleCircle` 500 ms TTL/空数组清空/重复时间戳不续期/全量 fail-closed）与 `diesel_local_costmap_query_test`，并补充真实 STEP 地图验证与 `tree.md` 同步
+- [ ] Commit 3：升级结构化视觉目标语义（`types.hpp` fail-closed 枚举与字段、`StateEstimator` 本地 IFF/Heavy42mm/高台识别、L5-b/a/c 高台禁追击留守可射击、`DefendPointScorer` 速度提前量与蓝方对称）及回归单测
+- [ ] Ubuntu 22.04.5 + ROS 2 Humble 全量实测验收（`ci-ros2.yml` `AUTO` 复现 + `M3-A` Release + `ctest` + `pytest` + 双 ROS 冒烟 + `clang-format`/`black`/`ruff`/`check_naming.sh`/`verify_m1.py`）并回填实测数据
+
 ## PR #3 / PR #4 审阅缺陷清零（2026-12-07，整合于 `feat/rmul2027-m3a-realmap`）
 
 分支：`feat/rmul2027-m3a-realmap`（PR #3/#4 已按减少零碎 PR 约定撤回，全部已核实缺陷直接在本分支清零；PR #2 `feat/rmul2027-m1-core` 保持独立等待 Review/合并至 `dev`）。

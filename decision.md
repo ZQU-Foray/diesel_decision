@@ -2,6 +2,22 @@
 
 ## Decision
 
+Date: 2026-12-19
+
+Context: `diesel_interfaces#20`（D01–D22）与 `diesel_interfaces#21`（`VisionTargetArray`）已完成跨仓契约关键语义收敛，但正式接口子包（`diesel_ros_interfaces_onboard` 等）尚未落地至 `diesel_interfaces/dev`。在此空窗期，决策仓有两项纯核心能力存在明确工程缺口且不依赖具体 ROS 消息包生成：
+1. 正式部署下导航将作为独立进程通过 `NavigateToGoal.action` 运行，决策节点不再内嵌 `diesel::nav::NavEngine`，但 `DefendPointScorer` 仍须在零导航库耦合前提下实时查询静态膨胀地图与 `localization/dynamic_obstacles`（500 ms TTL、空数组清空、重复时间戳不续期）；
+2. 视觉接口已确认下发 `VisionTargetArray`（`frame_id="map"`、`armor_color`、`target_type`、`track_state`、`position(x,y,z)`、`velocity(vx,vy)`、`confidence`，不直接给 `enemy_confirmed`），需要决策核心在本地 fail-closed 推导敌我、统一 42mm 识别、对高台目标实现“禁追击但留守可射击”并在躲弹评分中利用敌方速度提前量。
+
+Decision: 在独立功能分支 `feat/rmul2027-onboard-prep` 实施 M3.5 纯 C++17 核心预置（零外部 ROS/接口新依赖、不破坏现有 `PrototypeWorld.msg` 与全部既有测试）：
+1. **新增 `LocalCostmapQuery`（`diesel_decision_core`）**：采用 $O(W \times H)$ 精确二维平方欧氏距离变换预计算静态膨胀代价场，动态障碍按整帧圆形快照实时计算精确连续距离（$O(1+M)$ 查询、零网格复制与零残留）；对未加载地图、越界、`NaN`/`Inf`、未知 `-1` 栅格严格 fail-closed，对动态障碍严格落实 500 ms TTL、空数组即时清空与重复/乱序时间戳不续期，并提供 `dynamic_obstacles_fresh(now_ms)` 诊断；
+2. **增量扩展结构化视觉目标语义**：在 `types.hpp` 新增 `0 = Unknown / Lost` 的 fail-closed 枚举与默认关闭的结构化字段（`target_structured_valid = false`）；`StateEstimator` 在启用结构化模式时严格按 `team_side` + `armor_color` + `Tracking` + `confidence` + 新鲜度 + 三维有限性本地推导 `enemy_confirmed`；L5-b（`skill_layer.cpp`）与 L5-c（`safety_gate.cpp`）双层拦截高台目标（`z >= 0.35 m` 或非有限）的 `Skill::Pursue`，同时保留 `AimPolicy` / `FirePolicy` 正常输出；`tactical_layer.cpp` 统一按 `target_robot_id == 1 || target_robot_type == Heavy42mm` 识别重装 42mm；`DefendPointScorer` 在 `map` 坐标系先叠加速度短时提前量（默认 `0.35 s`，速度上限钳位 `6.0 m/s`）再经 `to_canonical_pose` 镜像，天然保证蓝方对称且对非有限速度安全回落。
+
+Breaking Changes: 无破坏性 API 或消息变更；所有新增字段均提供向后兼容默认值（`target_structured_valid=false`、`target_z_m=0.0`、`target_vx/vy=0.0`、`enemy_velocity_lookahead_s=0.35`）。
+
+Validation: 本条为需求与架构冻结记录，代码实现与 Ubuntu 22.04 ROS 2 Humble 全量测试结果将于后续提交回填。
+
+## Decision
+
 Date: 2026-12-13
 
 Context: 在 `feat/rmul2027-m3a-realmap`（PR #6）完成 ROS 2 Humble 统一并全绿后，对全仓运行链路进行一次对抗性工程审查，聚焦安全门旁路、非有限（`NaN`/`Inf`）几何绕过、时间倒退/抖动、失败归因串扰与 ROS `0x0101` 坏包透传，定位到 8 项真实隐患并逐一清除：

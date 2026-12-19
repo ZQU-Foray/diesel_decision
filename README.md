@@ -6,6 +6,43 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 
 决定「做什么」，但只输出**意图**——安全包络由技能层与安全门强制。
 
+## M3.5：跨进程局部代价查询与结构化视觉语义预置（2026-12-19 冻结）
+
+在 M3-A（真实 STEP 地图 4 场景全链路与 ROS 2 Humble 统一）基础上，面向 `diesel_interfaces#20`（D01–D22）与
+`diesel_interfaces#21`（`VisionTargetArray`）已达成共识的正式跨仓契约语义，在**零外部新接口包依赖**且**保持既有原型
+`WorldSnapshot` / `PrototypeWorld.msg` / ROS 冒烟 100% 向后兼容**的前提下，完成两项纯 C++17 核心能力预置：
+
+1. **纯 C++17 轻量 2D 局部代价查询器（`LocalCostmapQuery`）**：
+   - 解决后续导航独立进程化（经 `NavigateToGoal.action` 通信、`diesel_decision_node` 不再内嵌 `NavEngine`）后，
+     `DefendPointScorer` 仍需基于静态占据图与动态障碍实时避障评分的工程缺口；
+   - 接入标准 2D 占据栅格 `OccupancyGrid2D`（兼容 ROS `nav_msgs/OccupancyGrid` 语义：`-1` 未知、`0..100` 占据，
+     默认致死阈值 `65`），采用线性时间 $O(W \times H)$ 精确欧氏距离变换预计算静态车体膨胀（默认 `robot_radius_m = 0.32 m`、
+     `inflation_radius_m = 0.58 m`、`cost_scaling_factor = 3.0`，与 `diesel_navigation` `shared.yaml` 593 mm 车体标定口径一致）；
+   - 接入 `localization/dynamic_obstacles` 同语义动态障碍整帧快照 `DynamicObstacleCircle`（支持 `from_box(cx, cy, sx, sy)` 保守外接半宽）：
+     - 每帧完整覆盖，收到空数组立即清空障碍，无历史残留；
+     - 严格执行 `500 ms` TTL（对齐 `diesel_interfaces#20` 定位共识）：超时未更新自动清除过期障碍并使 `dynamic_obstacles_fresh(now_ms)` 返回 `false`；
+     - 重复时间戳或乱序旧时间戳直接拒绝且**不得延长 TTL**；含 `NaN`/`Inf` 或负半径的损坏快照整帧拒绝；
+   - `query(map_x, map_y, now_ms)` 与 `make_cost_query(now_ms)` 直接适配 `DefendPointScorer::CostQuery`，对未加载地图、越界坐标、
+     非有限坐标、未知 `-1` 栅格与膨胀致死区严格 **fail-closed** 返回不可通行结果。
+2. **结构化视觉目标语义升级（对齐 `diesel_interfaces#21`）**：
+   - 新增 fail-closed 枚举（`0 = Unknown / Lost`）：`TargetArmorColor { Unknown=0, Red=1, Blue=2 }`、
+     `TargetRobotType { Unknown=0, Sentry=1, Infantry=2, Heavy42mm=3 }`、`TargetTrackState { Lost=0, Detecting=1, Tracking=2, TempLost=3 }`；
+   - 在 `WorldSnapshot` 增量扩展结构化字段（`target_structured_valid` 默认 `false`、`target_armor_color`、`target_robot_type`、
+     `target_track_state`、`target_z_m`、`target_vx_mps`、`target_vy_mps`、`target_confidence`），旧调用方零改动向后兼容；
+   - **`StateEstimator` 本地 IFF 判定 + 42mm 兵种统一 + 高台目标识别**：
+     - 当 `target_structured_valid == true` 时，严格由 `target_track_state == Tracking`、目标新鲜度（`<= max_target_age_ms`，默认 `250 ms`）、
+       三维坐标有限性、置信度（`>= min_target_confidence`，默认 `0.50` 且 `<= 1.0`）以及敌我阵营相反颜色
+       （红 7 看蓝、蓝 107 看红；`Unknown`/己方/`Detecting`/`TempLost`/`Lost` 一律 fail-closed `false`）在本地推导 `enemy_confirmed`；
+     - 统一 1 号重装 42mm 识别（`target_robot_id == 1 || target_robot_type == TargetRobotType::Heavy42mm`），驱动 `AimPolicy::PreferHeavy42mm`
+       与 `FirePolicy::BurstFull`；
+     - 新增高台目标高度阈值 `elevated_target_z_threshold_m`（默认 `0.35 m`，依据 2027 RMUL 哨兵不上台与高地台阶高度约束）：
+       当目标高度 `>= 0.35 m` 或非有限时，L5-b 动作屏蔽与 L5-c 安全门双层拦截 `Skill::Pursue`（含防伪造 mask 绕过），
+       同时**完整保留云台 `AimPolicy` 与 `FirePolicy` 对高台已确认目标的留守射击输出**；
+   - **`DefendPointScorer` 目标速度短时提前量**：
+     - 在真实 `map` 坐标系中对有限 `(target_vx_mps, target_vy_mps)` 叠加 `enemy_velocity_lookahead_s`（默认 `0.35 s`，对齐 42mm 典型弹道飞行窗口，
+       并对异常超速做 `6.0 m/s` 物理上限钳位），再统一经 `to_canonical_pose` 镜像至红方标准系（天然保持蓝方速度反向对称）；
+       非有限速度自动安全回落至当前目标位置。
+
 ## M3-A：真实 RMUL 2027 STEP 地图全链路闭环与动态障碍联调（2026-12-06 冻结）
 
 在 M2.5（`feat/rmul2027-m2-tuning`，12/12 CTest 与 6/6 CI 全绿）基础上，接入兄弟仓 `diesel_navigation`
