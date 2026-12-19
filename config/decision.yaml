@@ -12,29 +12,35 @@ diesel_decision_node:
     retreat_enter_hp_ratio: 0.30
     retreat_exit_hp_ratio: 1.00
     goal_frame: map
-    # 以下位置均以红方标准坐标系配置（蓝方由 robot_id=107 自动中心对称镜像），仅为占位值，须场地实测标定。
+    # 以下位置均以红方标准坐标系配置（蓝方由 robot_id=107 自动中心对称镜像）。
+    # patrol_points 为通用原型演示点；retreat_point 与禁区已按官方 RMUL2027_3V3_V1.0.0.stp 校准，上车前仍须实车复核。
     patrol_points: [1.0, 0.0, 0.0, 2.0, 1.0, 0.0]
-    retreat_point: [0.8, 7.2, 0.0]
+    # 红方官方出生/补给点（来源 diesel_simulation parameters.json，实图 rmul_2027.pgm 净空 0.936 m）。
+    retreat_point: [1.25, 6.75, 0.0]
     # 开局任务默认关闭；实测并填入入口、出口、占领点后才能启用。
+    # 官方 STEP 参考值：[2.40, 7.46, 0.0, 4.60, 7.46, 0.0, 6.00, 4.00, 0.0]（入口/出口净空均 0.459 m）。
     opening_enabled: false
     # 启用时填写 opening_route: [入口x, 入口y, 入口yaw, 出口x, 出口y, 出口yaw, 占领x, 占领y, 占领yaw]
-    # 中央区躲 42mm 候选驻守点（红方标准坐标 x,y,yaw 三元组，M1 静态点集闭环，待场地实测标定）。
+    # 中央区躲 42mm 候选驻守点（红方标准坐标 x,y,yaw 三元组，配合动态评分器使用，待场地实测标定）。
     central_defend_points: [5.6, 4.0, 0.0, 6.4, 4.0, 0.0, 6.0, 3.6, 0.0, 6.0, 4.4, 0.0]
+    dynamic_defend_scoring_enabled: true
     defend_reposition_interval_ms: 2000
     defend_hurt_reposition_min_ms: 500
-    # RMUL 2027 3V3 场地与战术参数（来源：赛规 V1.0.0 与导航区域表）。
+    # RMUL 2027 3V3 场地与战术参数（来源：赛规 V1.0.0、RMUL2027_3V3_V1.0.0.stp 与导航区域表）。
     field_length_m: 12.0
     field_width_m: 8.0
     central_zone_center: [6.0, 4.0, 0.0]
     central_zone_radius_m: 1.2
     ally_tunnel_corridor: [3.00, 7.05, 4.00, 7.87]
-    enemy_supply_forbidden: [9.50, 0.00, 12.00, 2.50]
+    # 蓝方（对方）补给区硬围栏：红方补给区 [0.0, 2.5] x [6.0, 8.0] 的 180° 镜像。
+    enemy_supply_forbidden: [9.50, 0.00, 12.00, 2.00]
     endgame_time_s: 15
     short_pursue_max_radius_m: 2.5
     short_pursue_min_hp_ratio: 0.50
     short_pursue_min_ammo: 50
     short_pursue_max_duration_ms: 5000
     buffer_energy_eco_j: 25
+    buffer_energy_eco_exit_j: 32
     heat_soft_margin: 40
     conserve_ammo_threshold: 200
     capture_timeout_ms: 30000
@@ -48,3 +54,7 @@ diesel_decision_node:
     failure_max_cooldown_ms: 8000
     failure_window_ms: 20000
     tunnel_bypass_after_failures: 2
+    # 若实车测得隧道净高（250 mm vs 车高 243 mm + 地胶）擦顶，置 true 可一键绕外路。
+    tunnel_bypass_default: false
+    # 结构化 JSONL 决策黑匣子路径（留空默认关闭，开启后每周期写一行便于离线回放）。
+    trace_log_path: ""

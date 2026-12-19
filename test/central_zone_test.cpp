@@ -2,6 +2,7 @@
 #include "diesel/decision/mock_navigation.hpp"
 #include "diesel/decision/skill_executor.hpp"
 
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -249,6 +250,90 @@ void dodge_and_pullback(const std::string &xml)
               nav.goals().size() == 3,
           "pullback must re-dispatch central defend navigation");
 }
+
+class CostAwareMockNavigation : public MockNavigation {
+  public:
+    bool query_map_cost(double map_x, double map_y, double &normalized_cost,
+                        bool &lethal) const override
+    {
+        // 封锁中心右侧区域 (x >= 6.0)，验证动态评分器只选左侧自由区。
+        if (map_x >= 6.0 && map_y >= 0.0) {
+            normalized_cost = 1.0;
+            lethal = true;
+            return true;
+        }
+        normalized_cost = 0.0;
+        lethal = false;
+        return true;
+    }
+};
+
+void dynamic_defend_scoring_in_executor(const std::string &xml)
+{
+    CostAwareMockNavigation nav;
+    nav.enqueue({MockOutcome::Succeed, 10});
+    nav.enqueue({MockOutcome::Succeed, 10});
+    DecisionConfig policy;
+    policy.opening_enabled = true;
+    policy.central_zone_center = {"map", 6.0, 4.0, 0.0};
+    policy.central_zone_radius_m = 1.2;
+
+    SkillExecutorConfig cfg = executor_config();
+    cfg.dynamic_defend_scoring_enabled = true;
+    cfg.defend_reposition_interval_ms = 2000;
+    cfg.defend_hurt_reposition_min_ms = 500;
+    SkillExecutor executor(nav, cfg, xml, policy);
+
+    const Decision defend{Skill::DefendCentral,
+                          DecisionReason::CentralZoneDefending};
+    auto w0 = world(0, true);
+    w0.pose_valid = true;
+    w0.pose_timestamp_ms = 0;
+    w0.robot_pose = NavigationGoal{"map", 5.5, 4.0, 0.0};
+    check(executor.tick(defend, w0, 0).phase == ExecutionPhase::Running &&
+              nav.goals().size() == 1 && nav.goals()[0].x < 6.0,
+          "dynamic scorer must avoid lethal right half");
+    check(executor.tick(defend, world(10, true), 10).phase ==
+              ExecutionPhase::Running,
+          "arrival enters MaintainCentralControl");
+
+    auto hurt = world(610, true);
+    hurt.derived.under_fire = true;
+    hurt.derived.last_hurt_armor_id = 0;
+    hurt.pose_valid = true;
+    hurt.pose_timestamp_ms = 610;
+    hurt.robot_pose = nav.goals()[0];
+    check(executor.tick(defend, hurt, 610).phase == ExecutionPhase::Succeeded,
+          "hurt under dynamic scoring must trigger reposition");
+    check(executor.tick(defend, hurt, 620).phase == ExecutionPhase::Running &&
+              nav.goals().size() == 2 && nav.goals()[1].x < 6.0 &&
+              (std::abs(nav.goals()[1].x - nav.goals()[0].x) > 0.2 ||
+               std::abs(nav.goals()[1].y - nav.goals()[0].y) > 0.2),
+          "dynamic dodge must pick a new passable defend goal");
+
+    // 换点到达后在下一个周期前必须保持稳定，不得每拍重复触发选点。
+    auto calm = world(630, true);
+    calm.pose_valid = true;
+    calm.pose_timestamp_ms = 630;
+    calm.robot_pose = nav.goals()[1];
+    check(executor.tick(defend, calm, 630).phase == ExecutionPhase::Running,
+          "arrival at second dynamic point enters dwell");
+    for (std::uint64_t t = 700; t <= 2500; t += 100) {
+        auto stay = world(t, true);
+        stay.pose_valid = true;
+        stay.pose_timestamp_ms = t;
+        stay.robot_pose = nav.goals()[1];
+        check(executor.tick(defend, stay, t).phase == ExecutionPhase::Running &&
+                  nav.goals().size() == 2,
+              "defend must hold steady until reposition interval elapses");
+    }
+    auto due = world(2630, true);
+    due.pose_valid = true;
+    due.pose_timestamp_ms = 2630;
+    due.robot_pose = nav.goals()[1];
+    check(executor.tick(defend, due, 2630).phase == ExecutionPhase::Succeeded,
+          "reposition must trigger once interval (2000ms) elapses");
+}
 } // 匿名命名空间
 
 int main(int argc, char **argv)
@@ -260,6 +345,7 @@ int main(int argc, char **argv)
         trees(argv[1]);
         interrupted_navigation(argv[1]);
         dodge_and_pullback(argv[1]);
+        dynamic_defend_scoring_in_executor(argv[1]);
         std::cout << "central_zone_test: PASS\n";
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

@@ -11,6 +11,44 @@ Decision safe_hold(DecisionReason reason)
                     FirePolicy::HoldFire};
 }
 
+bool valid_chassis_mode(ChassisMode mode)
+{
+    switch (mode) {
+    case ChassisMode::Stop:
+    case ChassisMode::FastMove:
+    case ChassisMode::SpinVariable:
+    case ChassisMode::AlignStraight:
+    case ChassisMode::EcoSave:
+        return true;
+    }
+    return false;
+}
+
+bool valid_aim_policy(AimPolicy policy)
+{
+    switch (policy) {
+    case AimPolicy::None:
+    case AimPolicy::Scan360:
+    case AimPolicy::PreferZoneIntruder:
+    case AimPolicy::PreferHeavy42mm:
+    case AimPolicy::PreferLowHp:
+    case AimPolicy::TurnToHurtArmor:
+        return true;
+    }
+    return false;
+}
+
+bool valid_fire_policy(FirePolicy policy)
+{
+    switch (policy) {
+    case FirePolicy::HoldFire:
+    case FirePolicy::Conserve:
+    case FirePolicy::BurstFull:
+        return true;
+    }
+    return false;
+}
+
 } // 匿名命名空间
 
 Decision enforce_safety(const WorldSnapshot &world, const ActionMask &mask,
@@ -64,7 +102,8 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
             approved.fire_policy = FirePolicy::HoldFire;
             if (world.derived.in_tunnel_corridor) {
                 approved.chassis_mode = ChassisMode::AlignStraight;
-            } else if (approved.chassis_mode == ChassisMode::Stop ||
+            } else if (!valid_chassis_mode(approved.chassis_mode) ||
+                       approved.chassis_mode == ChassisMode::Stop ||
                        approved.chassis_mode == ChassisMode::SpinVariable) {
                 approved.chassis_mode = ChassisMode::FastMove;
             }
@@ -144,11 +183,19 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
 
     // 4 通道正交意图硬安全钳位（任何策略或未来 RL 均不可绕过）。
     Decision approved = candidate;
+    if (!valid_chassis_mode(approved.chassis_mode)) {
+        approved.chassis_mode = ChassisMode::Stop;
+    }
+    if (!valid_aim_policy(approved.aim_policy)) {
+        approved.aim_policy = AimPolicy::None;
+    }
+    if (!valid_fire_policy(approved.fire_policy)) {
+        approved.fire_policy = FirePolicy::HoldFire;
+    }
     if (approved.skill == Skill::Hold || !world.hardware.chassis_power_on) {
         approved.chassis_mode = ChassisMode::Stop;
     } else {
-        if (world.derived.in_tunnel_corridor &&
-            approved.chassis_mode == ChassisMode::SpinVariable) {
+        if (world.derived.in_tunnel_corridor) {
             approved.chassis_mode = ChassisMode::AlignStraight;
         }
         const bool power_fresh =
@@ -156,7 +203,8 @@ Decision enforce_safety(const WorldSnapshot &world, const DecisionState &state,
                           world.hardware.power_heat_timestamp_ms, now_ms,
                           config.max_fast_age_ms);
         if (power_fresh &&
-            world.hardware.buffer_energy_j < config.buffer_energy_eco_j &&
+            (state.eco_save_active ||
+             world.hardware.buffer_energy_j < config.buffer_energy_eco_j) &&
             approved.chassis_mode != ChassisMode::AlignStraight) {
             approved.chassis_mode = ChassisMode::EcoSave;
         }

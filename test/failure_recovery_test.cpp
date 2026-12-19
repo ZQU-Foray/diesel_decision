@@ -188,6 +188,53 @@ void test_executor_loop_and_cancel_barrier(const std::string &xml)
     }
     check(slow_nav.goals().size() == 2,
           "did not recover after cancel acknowledgment");
+
+    // 切技能取消旧动作超时时，绝不能把旧技能的 cancel_timeout
+    // 误扣到新请求的紧急 Retreat 上。
+    MockNavigation switch_nav(20);
+    switch_nav.enqueue({MockOutcome::NeverFinish, 0});
+    SkillExecutorConfig switch_cfg;
+    switch_cfg.patrol_points = {{"map", 1., 0., 0.}};
+    switch_cfg.retreat_point = NavigationGoal{"map", 0., 0., 0.};
+    switch_cfg.navigation_timeout_ms = 50;
+    switch_cfg.cancel_timeout_ms = 5;
+    SkillExecutor switch_executor(switch_nav, switch_cfg, xml);
+    FailureRecovery switch_recovery(rcfg);
+
+    WorldSnapshot switch_world = world;
+    switch_world.timestamp_ms = 0;
+    switch_recovery.observe(
+        switch_executor.tick(
+            switch_recovery.filter(
+                {Skill::Patrol, DecisionReason::DefaultPatrol}, 0),
+            switch_world, 0),
+        0);
+    switch_world.timestamp_ms = 6;
+    switch_world.hp_ratio = 0.2;
+    const auto canceling_report = switch_executor.tick(
+        switch_recovery.filter({Skill::Retreat, DecisionReason::LowHp}, 6),
+        switch_world, 6);
+    check(canceling_report.active == Skill::Patrol &&
+              canceling_report.requested == Skill::Retreat &&
+              canceling_report.phase == ExecutionPhase::Canceling,
+          "first switch tick must enter Canceling");
+    switch_recovery.observe(canceling_report, 6);
+
+    switch_world.timestamp_ms = 11;
+    const auto switch_report = switch_executor.tick(
+        switch_recovery.filter({Skill::Retreat, DecisionReason::LowHp}, 11),
+        switch_world, 11);
+    check(switch_report.active == Skill::Patrol &&
+              switch_report.requested == Skill::Retreat &&
+              switch_report.phase == ExecutionPhase::Failed,
+          "switching from hanging Patrol to Retreat must report Patrol active "
+          "cancel_timeout");
+    switch_recovery.observe(switch_report, 11);
+    check(switch_recovery.failures(Skill::Retreat) == 0,
+          "cancel timeout from old Patrol must not penalize new Retreat");
+    check(switch_recovery.filter({Skill::Retreat, DecisionReason::LowHp}, 11)
+                  .skill == Skill::Retreat,
+          "Retreat must not be put into cooldown by old Patrol cancel_timeout");
 }
 
 } // 匿名命名空间

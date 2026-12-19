@@ -32,6 +32,14 @@ class NavigationBackend {
     virtual void poll(std::uint64_t now_ms) = 0;
     virtual void cancel(std::uint64_t now_ms) = 0;
     virtual NavigationStatus status() const = 0;
+    /// 可选地图代价查询（真实 map 坐标，单位米）；返回 false 表示无地图信息，
+    /// 调用方将退化为纯几何评分。
+    virtual bool query_map_cost(double /*map_x*/, double /*map_y*/,
+                                double & /*normalized_cost*/,
+                                bool & /*lethal*/) const
+    {
+        return false;
+    }
 };
 
 inline bool navigation_busy(NavigationStatus status)

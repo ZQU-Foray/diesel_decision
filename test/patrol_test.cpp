@@ -165,6 +165,31 @@ void test_safety_and_unsupported(const std::string &xml)
     require(executor.tick({Skill::Patrol, DecisionReason::Selected}, world, 510)
                     .requested == Skill::Hold,
             "unavailable navigation must block patrol");
+
+    // 时钟连续倒退期间（now_ms < p.last_ms），即使世界时间戳同步声称新鲜，
+    // 也不得在第二拍覆写 last_ms 后提前解冻。
+    MockNavigation clock_nav(0);
+    clock_nav.enqueue({MockOutcome::Succeed, 100});
+    clock_nav.enqueue({MockOutcome::Succeed, 100});
+    SkillExecutor clock_executor(clock_nav, settings(), xml);
+    const auto start_rep = tick(clock_executor, Skill::Patrol, 1000);
+    require(start_rep.requested == Skill::Patrol,
+            "initial forward tick must dispatch Patrol");
+    const auto cancel_rep = tick(clock_executor, Skill::Patrol, 900);
+    require(cancel_rep.requested == Skill::Hold &&
+                cancel_rep.phase == ExecutionPhase::Canceling,
+            "first regressed tick must force Hold and cancel active Patrol");
+    for (const std::uint64_t regressed :
+         {std::uint64_t{950}, std::uint64_t{999}}) {
+        const auto reg_rep = tick(clock_executor, Skill::Patrol, regressed);
+        require(reg_rep.requested == Skill::Hold &&
+                    reg_rep.phase == ExecutionPhase::Idle &&
+                    reg_rep.detail == "StaleWorld",
+                "subsequent regressed ticks must stay held with StaleWorld");
+    }
+    require(tick(clock_executor, Skill::Patrol, 1000).requested ==
+                Skill::Patrol,
+            "clock returning to last_ms must resume Patrol");
 }
 
 void test_rejection_and_bad_config(const std::string &xml)

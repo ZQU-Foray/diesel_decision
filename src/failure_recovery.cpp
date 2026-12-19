@@ -121,8 +121,13 @@ void FailureRecovery::observe(const ExecutionReport &report,
         return;
     }
 
-    // Hold 期间的取消超时不重复扣预算；执行器继续占用后端直到取消确认。
+    // Hold 期间或切技能取消旧动作超时时，绝不能误扣新请求技能（如紧急
+    // Retreat）的预算； 同技能自身失败/取消超时（report.active ==
+    // report.requested 或 active == Hold） 才计入该技能预算。
     if (report.requested == Skill::Hold || index >= states_.size()) {
+        return;
+    }
+    if (report.active != Skill::Hold && report.active != report.requested) {
         return;
     }
     if (failure_latched_ && last_failed_ == report.requested) {

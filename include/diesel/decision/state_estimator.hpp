@@ -63,6 +63,7 @@ class StateEstimator {
     void update_geometry_and_buffs(WorldSnapshot &world, std::uint64_t now_ms,
                                    const DecisionConfig &config);
 
+    bool has_seen_status_ = false;
     bool seen_dead_ = false;
     bool weakness_latched_ = false;
     std::uint64_t weakness_started_ms_ = 0;
