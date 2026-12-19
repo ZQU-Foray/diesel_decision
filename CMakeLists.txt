@@ -128,6 +128,7 @@ add_library(diesel_decision_core
     src/decision_engine.cpp
     src/defend_point_scorer.cpp
     src/hysteresis.cpp
+    src/local_costmap_query.cpp
     src/safety_gate.cpp
     src/skill_layer.cpp
     src/state_estimator.cpp
@@ -195,6 +196,9 @@ if(BUILD_TESTING)
     add_executable(diesel_defend_point_scorer_test test/defend_point_scorer_test.cpp)
     target_link_libraries(diesel_defend_point_scorer_test PRIVATE diesel_decision_core)
     add_test(NAME diesel_defend_point_scorer_test COMMAND diesel_defend_point_scorer_test)
+    add_executable(diesel_local_costmap_query_test test/local_costmap_query_test.cpp)
+    target_link_libraries(diesel_local_costmap_query_test PRIVATE diesel_decision_core)
+    add_test(NAME diesel_local_costmap_query_test COMMAND diesel_local_costmap_query_test)
     add_executable(diesel_battle_sim_test test/battle_sim_test.cpp)
     target_link_libraries(diesel_battle_sim_test PRIVATE diesel_battle_sim)
     add_test(NAME diesel_battle_sim_test COMMAND diesel_battle_sim_test)

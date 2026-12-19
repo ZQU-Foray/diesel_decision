@@ -28,6 +28,7 @@
 │   ├── types.hpp            内部快照、2027 裁判分通道观测、4 通道意图、mask、原因与参数
 │   ├── state_estimator.hpp  红蓝自动镜像、复活虚弱推导、中央区进度与受击 DPS 估计器
 │   ├── defend_point_scorer.hpp 中央区动态候选点评分器与 CostQuery 地图代价抽象
+│   ├── local_costmap_query.hpp 纯 C++17 轻量 2D 局部膨胀代价查询器（静态栅格 + 动态障碍 500 ms TTL）
 │   ├── battle_sim.hpp       2027 RMUL 3V3 轻量 2D 对局仿真与蒙特卡洛基线接口
 │   ├── trace_logger.hpp     结构化 JSONL 决策黑匣子记录与序列化接口
 │   ├── decision.hpp         三层函数与组合入口声明
@@ -44,6 +45,7 @@
 │   ├── safety_gate.cpp      L5-c：基础安全、生命周期与 4 通道硬安全钳位复核
 │   ├── state_estimator.cpp  2027 态势估计器：红蓝镜像、虚弱/进度/受击压力推导
 │   ├── defend_point_scorer.cpp 中央区动态候选点评分：障碍过滤、42mm 切向躲弹与滞回
+│   ├── local_costmap_query.cpp 精确二维欧氏膨胀与动态障碍快照查询（fail-closed）
 │   ├── battle_sim.cpp       2027 RMUL 3V3 轻量 2D 仿真引擎、故障注入与安全不变量核验
 │   ├── trace_logger.cpp     单线程 JSONL 决策黑匣子序列化与文件写入
 │   ├── decision_engine.cpp  无状态三层调用顺序
@@ -63,6 +65,7 @@
 │   ├── decision_test.cpp    原因、生命周期权限与安全门绕过测试
 │   ├── state_estimator_test.cpp 红蓝镜像、虚弱推导、中央区进度与受击 DPS 测试
 │   ├── defend_point_scorer_test.cpp 动态防守点障碍过滤、42mm 切向规避与蓝方镜像测试
+│   ├── local_costmap_query_test.cpp 2D 静态膨胀、未知格 fail-closed、动态障碍 500 ms TTL 与清空测试
 │   ├── battle_sim_test.cpp  2027 轻仿真可复现性、红蓝对称性、故障注入与蒙特卡洛回归测试
 │   ├── trace_logger_test.cpp JSONL 转义、NaN 安全序列化与仿真逐帧回放一致性测试
 │   ├── hysteresis_test.cpp  滞回边界、生命周期重置与状态隔离测试

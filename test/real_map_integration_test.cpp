@@ -1,5 +1,7 @@
 #include "real_map_scenarios.hpp"
 
+#include "diesel/decision/local_costmap_query.hpp"
+
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -104,6 +106,85 @@ void verify_central_defend_dynamic_obstacle(const RealMapAssets &assets,
     }
 }
 
+void verify_local_costmap_query_on_real_step_map(const RealMapAssets &assets)
+{
+    OccupancyGrid2D grid;
+    grid.width = assets.grid.width();
+    grid.height = assets.grid.height();
+    grid.resolution_m = assets.grid.resolution();
+    grid.origin_x_m = assets.grid.origin().x;
+    grid.origin_y_m = assets.grid.origin().y;
+    grid.cells.resize(static_cast<std::size_t>(grid.width) *
+                      static_cast<std::size_t>(grid.height));
+    for (int iy = 0; iy < grid.height; ++iy) {
+        for (int ix = 0; ix < grid.width; ++ix) {
+            const std::uint8_t c = assets.grid.cost_at(ix, iy);
+            std::int8_t occ = 0;
+            if (c == diesel::nav::kCostUnknown) {
+                occ = -1;
+            } else if (c == diesel::nav::kCostLethal) {
+                occ = 100;
+            }
+            grid.cells[static_cast<std::size_t>(iy) *
+                           static_cast<std::size_t>(grid.width) +
+                       static_cast<std::size_t>(ix)] = occ;
+        }
+    }
+
+    LocalCostmapConfig cfg;
+    cfg.robot_radius_m = assets.params.engine.robot_radius;
+    cfg.inflation_radius_m =
+        cfg.robot_radius_m * std::max(1.2, assets.params.engine.inflation_span);
+    LocalCostmapQuery costmap(cfg);
+    require(costmap.set_static_grid(grid),
+            "官方 rmul_2027.pgm 栅格载入 LocalCostmapQuery 失败");
+
+    // 红方官方出生点 (1.25, 6.75) 与中央区中心 (6.00, 4.00) 必须可通行；
+    // 地图外部区域必须严格 fail-closed。
+    const auto spawn_cell = costmap.query(1.25, 6.75, 1000);
+    require(spawn_cell.valid && !spawn_cell.lethal,
+            "真实 STEP 地图红方出生点在 LocalCostmapQuery 中应可通行");
+    const auto center_cell = costmap.query(6.00, 4.00, 1000);
+    require(center_cell.valid && !center_cell.lethal,
+            "真实 STEP 地图中央区中心在 LocalCostmapQuery 中应可通行");
+    require(!costmap.query(-1.0, 4.0, 1000).valid,
+            "真实 STEP 地图越界查询必须 fail-closed");
+
+    // 在中央区东侧动态占位 (6.50, 4.00, r=0.28 m)，验证无 NavEngine 下
+    // DefendPointScorer 直接经 LocalCostmapQuery 选出无碰撞安全防守点。
+    require(costmap.update_dynamic_obstacles(
+                {DynamicObstacleCircle{6.50, 4.00, 0.28}}, 1000),
+            "真实 STEP 地图动态障碍注入失败");
+    WorldSnapshot w;
+    w.valid = true;
+    w.timestamp_ms = 1100;
+    w.match_phase = MatchPhase::Running;
+    w.robot_life_state = RobotLifeState::Alive;
+    w.hp_ratio = 1.0;
+    w.ammo = 750;
+    w.navigation_available = true;
+    w.hardware.robot_id = 7;
+    w.hardware.team_side = TeamSide::Red;
+    w.pose_valid = true;
+    w.pose_timestamp_ms = 1100;
+    w.robot_pose = NavigationGoal{"map", 6.00, 4.00, 0.0};
+
+    DecisionConfig policy;
+    policy.central_zone_center = {"map", 6.00, 4.00, 0.0};
+    policy.central_zone_radius_m = 1.20;
+
+    DefendPointScorer scorer;
+    const auto best = scorer.select(
+        w, policy, {{"map", 6.50, 4.00, 0.0}, {"map", 5.50, 4.00, 0.0}},
+        std::nullopt, true, costmap.make_cost_query(1100));
+    require(
+        best.valid,
+        "无 NavEngine 时 LocalCostmapQuery + DefendPointScorer 应选出安全点");
+    require(std::hypot(best.map_goal.x - 6.50, best.map_goal.y - 4.00) >=
+                cfg.robot_radius_m + 0.28 - 1e-6,
+            "LocalCostmapQuery 选出的防守点侵入了真实地图动态障碍安全半径");
+}
+
 } // 匿名命名空间
 
 int main(int argc, char **argv)
@@ -122,9 +203,10 @@ int main(int argc, char **argv)
         verify_blue_opening_tunnel(assets, tree_file);
         verify_tunnel_blocked_outer_bypass(assets, tree_file);
         verify_central_defend_dynamic_obstacle(assets, tree_file);
+        verify_local_costmap_query_on_real_step_map(assets);
 
-        std::cout << "diesel_real_map_integration_test: PASS (4/4 真实 RMUL "
-                     "2027 STEP 地图全链路场景通过)\n";
+        std::cout << "diesel_real_map_integration_test: PASS (4 场景 + "
+                     "LocalCostmapQuery 真实 RMUL 2027 STEP 地图验收通过)\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << "diesel_real_map_integration_test: FAIL: " << error.what()
