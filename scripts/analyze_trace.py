@@ -31,7 +31,7 @@ AIM_CN = {
     "Scan360": "全向巡航搜索",
     "PreferZoneIntruder": "优先踩圈敌车",
     "PreferHeavy42mm": "优先1号重装",
-    "PreferLowHp": "优先残血目标",
+    "PreferNearest": "优先近距目标",
     "TurnToHurtArmor": "快转受击装甲板",
 }
 

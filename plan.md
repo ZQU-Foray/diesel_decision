@@ -9,6 +9,7 @@
 - [x] Commit 1：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.5 需求与工程决策
 - [x] Commit 2：实现纯 C++17 `LocalCostmapQuery`（`OccupancyGrid2D` 精确欧氏膨胀 + `DynamicObstacleCircle` 500 ms TTL/空数组清空/重复时间戳不续期/全量 fail-closed）与 `diesel_local_costmap_query_test`，并补充真实 STEP 地图验证与 `tree.md` 同步
 - [x] Commit 3：升级结构化视觉目标语义（`types.hpp` fail-closed 枚举与字段、`StateEstimator` 本地 IFF/Heavy42mm/高台识别、L5-b/a/c 高台禁追击留守可射击、`DefendPointScorer` 速度提前量与蓝方对称）及回归单测
+- [x] Commit 5（2026-12-20）：对齐 2027 常规链路无敌方血量事实，将 `AimPolicy::PreferLowHp` 更名为 `AimPolicy::PreferNearest` 并同步 `analyze_trace.py` 与文档复测
 - [x] Ubuntu 22.04.5 + ROS 2 Humble 全量实测验收（`ci-ros2.yml` `AUTO` **12/12 PASS** `0.83 s` + `smoke_ros_runtime.py` OK `2.051 s`；`M3-A` Release **14/14 PASS** `6.74 s` + `diesel_real_map_demo` 4 场景 0 碰撞 + 双 ROS 冒烟 PASS + `pytest` **3/3 PASS** `0.08 s`；`clang-format 23.1.5` 47/47、`black 26.10.1` 6/6、`ruff`、`check_naming.sh` `rc=0`、`verify_m1.py` 全绿，2026-12-19 实测）
 
 ## PR #3 / PR #4 审阅缺陷清零（2026-12-07，整合于 `feat/rmul2027-m3a-realmap`）

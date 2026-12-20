@@ -2,6 +2,18 @@
 
 ## Decision
 
+Date: 2026-12-20
+
+Context: 起草 `diesel_interfaces#20` `AutonomyIntent.msg` 时复核发现：2027 RMUL 3V3 常规裁判串口（`0x0003`）仅下发己方血量、控制度与总伤害差，视觉 `VisionTarget` 也不提供敌方血量；仓内既有枚举 `AimPolicy::PreferLowHp`（值 `4`）实际充当的是常规交战兜底项，继续沿用“低血量”命名会向视觉侧提出无法实现的契约语义。
+
+Decision: 将内部枚举 `AimPolicy::PreferLowHp`（数值维持 `4`）更名为 `AimPolicy::PreferNearest`（常规交战默认：优先锁定距离最近/易命中的敌方目标），同步更新 `aim_policy_name()`、`safety_gate.cpp`、`tactical_layer.cpp`、`scripts/analyze_trace.py`、`test/decision_test.cpp` 与 `README.md`，与 `diesel_interfaces#20` `AutonomyIntent.msg` 保持 100% 一致。
+
+Breaking Changes: 内部 C++ 枚举标识符 `AimPolicy::PreferLowHp` 更名为 `AimPolicy::PreferNearest`（底层数值仍为 `4`），黑匣子 JSONL 与原型 `PrototypeDecision.aim_policy` 诊断字符串相应由 `"PreferLowHp"` 变为 `"PreferNearest"`；无外部 ROS 消息字段结构变化。
+
+Validation: 2026-12-20 在 `ubuntu22-vm`（Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp 4.11.1`）复测通过：`colcon build`（Release + `diesel_navigation`）通过、`ctest` **14/14 PASS**（`6.91 s`）、`python3 -m pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.16 s`）、`smoke_ros_runtime.py` **OK**（`4.795 s`，残余节点 `0`）；`clang-format 23.1.5` 47/47 零差异、`black 26.10.1` 6/6 零差异、`ruff check --isolated .` PASS、`verify_m1.py` 5/5 PASS、`check_naming.sh` `rc=0`。
+
+## Decision
+
 Date: 2026-12-19
 
 Context: `diesel_interfaces#20`（D01–D22）与 `diesel_interfaces#21`（`VisionTargetArray`）已完成跨仓契约关键语义收敛，但正式接口子包（`diesel_ros_interfaces_onboard` 等）尚未落地至 `diesel_interfaces/dev`。在此空窗期，决策仓有两项纯核心能力存在明确工程缺口且不依赖具体 ROS 消息包生成：

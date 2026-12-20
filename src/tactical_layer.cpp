@@ -152,7 +152,7 @@ AimPolicy select_aim_policy(Skill skill, const WorldSnapshot &world)
         if (is_heavy_42mm_target(world) || world.derived.heavy_hit_recent) {
             return AimPolicy::PreferHeavy42mm;
         }
-        return AimPolicy::PreferLowHp;
+        return AimPolicy::PreferNearest;
     }
     if (world.derived.under_fire) {
         return AimPolicy::TurnToHurtArmor;

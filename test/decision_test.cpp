@@ -52,8 +52,12 @@ void test_patrol_and_iff()
             "visible but unconfirmed target must not be pursued");
 
     world.enemy_confirmed = true;
-    require(run_decision(world, 1000).skill == Skill::Pursue,
-            "confirmed enemy may be pursued");
+    const auto pursue_default = run_decision(world, 1000);
+    require(pursue_default.skill == Skill::Pursue &&
+                pursue_default.aim_policy == AimPolicy::PreferNearest &&
+                std::strcmp(aim_policy_name(pursue_default.aim_policy),
+                            "PreferNearest") == 0,
+            "confirmed non-heavy enemy may be pursued with PreferNearest aim");
 }
 
 void test_ammo_and_retreat()
@@ -149,7 +153,7 @@ void test_gate_rejects_bypass_and_clamps_channels()
     world.robot_life_state = RobotLifeState::Weak;
     const auto weak_mask = compute_action_mask(world, 1000);
     Decision weak_bogus{Skill::RecoverWeakness, DecisionReason::RecoverWeakness,
-                        static_cast<ChassisMode>(99), AimPolicy::PreferLowHp,
+                        static_cast<ChassisMode>(99), AimPolicy::PreferNearest,
                         FirePolicy::BurstFull};
     const Decision clamped_weak_bogus =
         enforce_safety(world, weak_mask, weak_bogus, 1000);

@@ -42,6 +42,9 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
      - 在真实 `map` 坐标系中对有限 `(target_vx_mps, target_vy_mps)` 叠加 `enemy_velocity_lookahead_s`（默认 `0.35 s`，对齐 42mm 典型弹道飞行窗口，
        并对异常超速做 `6.0 m/s` 物理上限钳位），再统一经 `to_canonical_pose` 镜像至红方标准系（天然保持蓝方速度反向对称）；
        非有限速度自动安全回落至当前目标位置。
+   - **自瞄枚举去虚对齐**：2027 RMUL 3V3 常规裁判串口（`0x0003`）与视觉 `VisionTarget` 均无法获取敌方实时血量，
+     将 `AimPolicy::PreferLowHp`（值 `4`）更名为 `AimPolicy::PreferNearest`（常规交战默认优先近距/易命中目标），
+     与 `diesel_interfaces#20` `AutonomyIntent.msg` 提案保持 100% 语义一致。
 
 > **M3.5 全量实测基线（2026-12-19，`ubuntu22-vm` Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp 4.11.1`，分支 `feat/rmul2027-onboard-prep`）**：
 > - **Suite A（`ci-ros2.yml` Humble `AUTO` `colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release`）**：
@@ -226,7 +229,7 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
    - `skill` + `reason`（导航/任务意图）
    - `chassis_mode`：`Stop / AlignStraight（穿 820 mm 窄隧道强制禁陀螺） / FastMove / SpinVariable / EcoSave（缓冲能量 < 25 J 防断电 5 s）`，
      向电控/RoboLink 提出在 `CONTROL_SNAPSHOT` 保留位原地扩展底盘模式字段，由 MCU 闭环生成随机变速陀螺
-   - `aim_policy`：`Scan360 / PreferZoneIntruder / PreferHeavy42mm / PreferLowHp / TurnToHurtArmor`
+   - `aim_policy`：`Scan360 / PreferZoneIntruder / PreferHeavy42mm / PreferNearest / TurnToHurtArmor`
    - `fire_policy`：`HoldFire（停机/虚弱/无已确认敌目标/热量 > 220 软红线 fail-closed 停火） / Conserve（弹量 ≤ 200 严格节流点射） / BurstFull（1.5× 冷却增益、抢点或弹量充裕压制 1 号重装）`，
      仅作为火控节流建议，不单独构成发射授权
 6. **自愈恢复（`FailureRecovery v2`）与单一 `ReactiveFallback` 主行为树**：

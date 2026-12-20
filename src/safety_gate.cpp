@@ -31,7 +31,7 @@ bool valid_aim_policy(AimPolicy policy)
     case AimPolicy::Scan360:
     case AimPolicy::PreferZoneIntruder:
     case AimPolicy::PreferHeavy42mm:
-    case AimPolicy::PreferLowHp:
+    case AimPolicy::PreferNearest:
     case AimPolicy::TurnToHurtArmor:
         return true;
     }

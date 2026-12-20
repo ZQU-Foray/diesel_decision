@@ -84,8 +84,9 @@ enum class AimPolicy : std::uint8_t {
     Scan360 = 1,            // 全向巡航搜索。
     PreferZoneIntruder = 2, // 优先锁定正在激活或侵入中央控制区的敌车。
     PreferHeavy42mm = 3,    // 优先锁定 1 号重装机器人（单发 200 伤）。
-    PreferLowHp = 4,        // 优先收割残血目标。
-    TurnToHurtArmor = 5     // 受击且未锁目标时，向受击装甲板方向快转反击。
+    PreferNearest =
+        4, // 常规交战默认：优先近距/易命中敌方目标（3V3 常规链路无敌方血量）。
+    TurnToHurtArmor = 5 // 受击且未锁目标时，向受击装甲板方向快转反击。
 };
 
 /// 将自瞄策略转为稳定诊断文本。
@@ -100,8 +101,8 @@ constexpr const char *aim_policy_name(AimPolicy policy)
         return "PreferZoneIntruder";
     case AimPolicy::PreferHeavy42mm:
         return "PreferHeavy42mm";
-    case AimPolicy::PreferLowHp:
-        return "PreferLowHp";
+    case AimPolicy::PreferNearest:
+        return "PreferNearest";
     case AimPolicy::TurnToHurtArmor:
         return "TurnToHurtArmor";
     }
