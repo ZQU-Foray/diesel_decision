@@ -24,8 +24,8 @@ def main():
     env_nav = os.environ.get("DIESEL_NAV_SOURCE_DIR")
     candidates = [
         Path(env_nav) if env_nav else None,
-        Path("/mnt/hgfs/ZQU-Foray/diesel_navigation"),
         Path(__file__).resolve().parents[2] / "diesel_navigation",
+        Path.home() / "ZQU-Foray" / "diesel_navigation",
     ]
     nav_root = next((p for p in candidates if p and p.is_dir()), None)
     if nav_root is None:

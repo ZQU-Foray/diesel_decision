@@ -9,7 +9,7 @@
 - [x] Commit 1：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.6 需求与工程决策，补齐仓根 Apache-2.0 `LICENSE` 与第三方开源依赖声明
 - [x] Commit 2：扩展 `DieselNavigationBackend` 支持连续多航点 A* 拼接 + 前向单调滑窗跟踪、动态障碍自动重规划、`invalidate_pose()` 与膨胀代价图只读导出 + 6 m × 1 m 绕桩闭环单测
 - [x] Commit 3：升级 `diesel_decision_node` 接入免裁判考核模式、`cmd_vel_frame` 车体系旋转、可选 `diesel_localization_ros`（`localization/state` + `dynamic_obstacles`）、`/decision/emergency_stop` 与 RViz2 四要素可视化话题
-- [ ] Commit 4：新增 `assessment_slalom.yaml` / `assessment_field_demo.yaml`、`sentry_nav_assessment.rviz`、`launch/assessment.launch.py`、`scripts/assessment_sim_harness.py` 与 `test/smoke_assessment_ros_runtime.py`
+- [x] Commit 4：新增 `assessment_slalom.yaml` / `assessment_field_demo.yaml`、`sentry_nav_assessment.rviz`、`launch/assessment.launch.py`、`scripts/assessment_sim_harness.py` 与 `test/smoke_assessment_ros_runtime.py`
 - [ ] Ubuntu 22.04.5 + ROS 2 Humble（`ubuntu22-vm`）全量实测验收（`AUTO` + `M3-A` + `diesel_localization_ros` 联合构建 + 绕桩/可视化冒烟 + 全量静态门禁），同步更新 `plan.md` / `decision.md` / `tree.md` 并推送远端
 
 ## M3.5：跨进程局部代价查询与结构化视觉语义预置（2026-12-19 启动）

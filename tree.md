@@ -19,11 +19,15 @@
 ├── package.xml              ROS 2/colcon 包元数据（diesel_decision，Apache-2.0）
 ├── msg/                     本仓局部消息，含原型比赛阶段、生命状态与 2027 裁判分通道观测
 ├── config/
-│   ├── decision.yaml        基础模拟运行参数与红方标准地图点位
-│   └── profiles/            赛场战术包叠加配置（balanced / aggressive / no_tunnel）
-├── launch/decision.launch.py ROS 原型装配，支持 profile 战术包与可选模拟状态输入
+│   ├── decision.yaml        基础运行参数、考核开关默认值与红方标准地图点位
+│   ├── profiles/            赛场与考核战术包（balanced / aggressive / no_tunnel / assessment_slalom / assessment_field_demo）
+│   └── rviz/                RViz2 四要素考核可视化预设（sentry_nav_assessment.rviz）
+├── launch/
+│   ├── decision.launch.py   ROS 决策装配，支持 profile 战术包与可选模拟状态输入
+│   └── assessment.launch.py 2027.1.6 完整形态考核一键启动（绕桩/场地演示 + 离线仿真 + RViz2）
 ├── scripts/
 │   ├── mock_world.py        循环演示当前意图的 ROS 状态发布器（diesel_mock_world）
+│   ├── assessment_sim_harness.py 脱离真车的绕桩/场地 50 Hz 运动学与 TF/动态障碍离线演练台（diesel_assessment_sim）
 │   └── analyze_trace.py     纯 Python 标准库 JSONL 黑匣子中文复盘脚本
 ├── include/diesel/decision/
 │   ├── types.hpp            内部快照、2027 裁判分通道与结构化视觉语义、4 通道意图、mask、原因与参数
@@ -75,9 +79,10 @@
 │   ├── all_skills_test.cpp  当前技能、目标失效与虚弱/撤退恢复测试
 │   ├── opening_capture_test.cpp 开局优先级、路线、占领等待、断点续行与中断测试
 │   ├── central_zone_test.cpp 中央区防守、失控回占、观测时效与取消测试
-│   ├── diesel_backend_test.cpp 地图、动态障碍、隧道开关、膨胀查询、速度、取消与位姿过期测试
+│   ├── diesel_backend_test.cpp 地图、动态障碍、隧道开关、膨胀查询、6 m x 1 m 连续绕桩、取消与失定位测试
 │   ├── real_map_scenarios.hpp 官方 2.5 cm rmul_2027.pgm 全链路 4 场景闭环运行器
 │   ├── real_map_integration_test.cpp 真实 STEP 地图红/蓝穿隧道、堵洞绕外路与动态防守避障闭环测试
+│   ├── smoke_assessment_ros_runtime.py 隔离 ROS 域 6 m x 1 m 绕桩、急停、动态避障与 8 路 RViz2 可视化冒烟
 │   ├── smoke_diesel_ros_runtime.py 隔离 ROS 域的导航速度与急停闭环冒烟
 │   ├── smoke_ros_runtime.py Ubuntu 安装环境中的 ROS 消息链路冒烟
 │   └── test_analyze_trace.py 黑匣子中文复盘脚本纯 Python pytest 单测

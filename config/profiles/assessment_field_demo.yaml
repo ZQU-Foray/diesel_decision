@@ -1,0 +1,25 @@
+# 2027.1.6 完整形态考核包：选做项 3（RMUL 2027 比赛场地移动/定位/避障/路径规划 + 可视化演示）
+# 叠加在 config/decision.yaml 之上，配合官方 rmul_2027.pgm 地图循环自主巡航并实时避让动态障碍。
+# 默认开启 tunnel_bypass_default=true 走红方高地南侧外路，避免实车未测净高前擦碰 250 mm 隧道顶；
+# 若实车确认车高通过隧道，可将 tunnel_bypass_default 改回 false。
+diesel_decision_node:
+  ros__parameters:
+    assessment_mode: true
+    assessment_loop: true
+    assessment_continuous: true
+    assessment_waypoint_pass_radius_m: 0.45
+    assessment_goal_tolerance_m: 0.22
+    assessment_window_length_m: 4.5
+    cmd_vel_frame: base_footprint
+    pose_source: auto
+    tunnel_bypass_default: true
+    viz_enabled: true
+    # 官方 RMUL2027_3V3_V1.0.0.stp 红方出生点 -> 中央控制区多点机动 -> 回补给区循环路线。
+    assessment_waypoints: [
+      1.25, 6.75, 0.0,
+      5.60, 4.00, 0.0,
+      6.40, 4.40, 0.0,
+      6.40, 3.60, 0.0,
+      5.60, 4.40, 0.0,
+      1.25, 6.75, 0.0
+    ]

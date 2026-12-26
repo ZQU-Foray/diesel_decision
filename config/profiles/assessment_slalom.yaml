@@ -1,0 +1,45 @@
+# 2027.1.6 完整形态考核包：必做项 1（6 m x 1 m 四桩全自动全速单趟绕桩）
+# 叠加在 config/decision.yaml 之上，启用免裁判直启模式与连续 S 弯路径跟踪。
+#
+# 官方考核表六点几何布局（横向 6 m、纵向 1 m，原点偏移至 12 m x 8 m 场地内留足外侧余量）：
+#   起始位置: (2.50, 1.50)
+#   标志物 1: (8.50, 2.50)   标志物 2: (2.50, 3.50)
+#   标志物 3: (8.50, 4.50)   标志物 4: (2.50, 5.50)
+#   终点位置: (8.50, 6.50)
+#
+# 绕桩航点按 593 mm 车体半宽（0.2965 m）+ 0.15 m 桩半径 + 高速纯追踪切弯余量外扩 0.91–1.05 m，
+# 现场实车扫图后只需按实际原点平移 assessment_waypoints 与 assessment_cone_markers。
+diesel_decision_node:
+  ros__parameters:
+    assessment_mode: true
+    assessment_loop: false
+    assessment_continuous: true
+    assessment_waypoint_pass_radius_m: 0.45
+    assessment_goal_tolerance_m: 0.18
+    assessment_window_length_m: 4.5
+    cmd_vel_frame: base_footprint
+    pose_source: auto
+    tunnel_bypass_default: false
+    viz_enabled: true
+    assessment_waypoints: [
+      8.70, 1.60, 0.0,
+      9.55, 2.50, 0.0,
+      8.40, 3.40, 0.0,
+      2.40, 2.60, 0.0,
+      1.45, 3.50, 0.0,
+      2.60, 4.40, 0.0,
+      8.60, 3.60, 0.0,
+      9.55, 4.50, 0.0,
+      8.40, 5.40, 0.0,
+      2.40, 4.60, 0.0,
+      1.45, 5.50, 0.0,
+      2.60, 6.40, 0.0,
+      8.50, 6.50, 0.0
+    ]
+    # 4 个转弯标志物 [x, y, radius_m]，用于 RViz2 橙柱直观比对离桩净空。
+    assessment_cone_markers: [
+      8.50, 2.50, 0.15,
+      2.50, 3.50, 0.15,
+      8.50, 4.50, 0.15,
+      2.50, 5.50, 0.15
+    ]

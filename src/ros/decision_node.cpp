@@ -816,8 +816,10 @@ class DecisionNode : public rclcpp::Node {
                                  std::max(0.0, obs.size.y));
             const double radius =
                 std::clamp(half_diag + dynamic_obstacle_padding_m_, 0.05, 2.5);
-            parsed.push_back(
-                {{obs.centroid.x, obs.centroid.y}, radius, stamp_ns});
+            // TTL 与单调时间戳已由 DecisionNode 在单调时钟上严格强制，此处
+            // stamp_ns 传 0，避免 Costmap::stamp_obstacles 用系统时钟误杀
+            // Gazebo /clock 仿真障碍。
+            parsed.push_back({{obs.centroid.x, obs.centroid.y}, radius, 0});
         }
         apply_dynamic_obstacles(parsed, stamp_ns, steady_ms());
     }
@@ -845,7 +847,7 @@ class DecisionNode : public rclcpp::Node {
             }
             const double radius = std::clamp(
                 p.position.z + dynamic_obstacle_padding_m_, 0.05, 2.5);
-            parsed.push_back({{p.position.x, p.position.y}, radius, stamp_ns});
+            parsed.push_back({{p.position.x, p.position.y}, radius, 0});
         }
         apply_dynamic_obstacles(parsed, stamp_ns, steady_ms());
     }
@@ -907,8 +909,10 @@ class DecisionNode : public rclcpp::Node {
 
         if (external_estop_) {
             if (diesel_navigation_.route_active()) {
-                assessment_resume_index_ =
-                    diesel_navigation_.route_state().current_waypoint;
+                assessment_resume_index_ = std::min(
+                    assessment_waypoints_.size() - 1,
+                    assessment_resume_offset_ +
+                        diesel_navigation_.route_state().current_waypoint);
                 diesel_navigation_.cancel_route(now_ms);
             }
             if (navigation_busy(diesel_navigation_.status())) {
@@ -924,8 +928,10 @@ class DecisionNode : public rclcpp::Node {
             wp_idx = assessment_waypoints_.size();
         } else if (!ready) {
             if (diesel_navigation_.route_active()) {
-                assessment_resume_index_ =
-                    diesel_navigation_.route_state().current_waypoint;
+                assessment_resume_index_ = std::min(
+                    assessment_waypoints_.size() - 1,
+                    assessment_resume_offset_ +
+                        diesel_navigation_.route_state().current_waypoint);
                 diesel_navigation_.cancel_route(now_ms);
             }
             if (navigation_busy(diesel_navigation_.status())) {

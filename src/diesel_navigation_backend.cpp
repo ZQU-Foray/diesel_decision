@@ -852,10 +852,12 @@ void DieselNavigationBackend::poll_route(std::uint64_t now_ms)
     const auto &eng_opt = engine_.options();
     const double here_clear = local_clearance_on_map(
         active_map_, {pose_.x, pose_.y}, eng_opt.robot_radius * 2.0);
+    // 连续高速绕桩时护栏半径贴近完整车体半径（0.95*r），防止纯追踪切发卡弯内圈蹭桩；
+    // 若起点已贴墙则按实测净空自适应退让但不低于 guard_floor_ratio。
     const double guard_radius =
-        std::min(eng_opt.robot_radius * eng_opt.guard_ratio_max,
+        std::min(eng_opt.robot_radius * 0.95,
                  std::max(eng_opt.robot_radius * eng_opt.guard_floor_ratio,
-                          here_clear * 0.8));
+                          here_clear * 0.85));
     build_route_guard_map(guard_radius);
 
     const double scales[4] = {1.0, 0.65, 0.4, 0.2};
@@ -872,7 +874,8 @@ void DieselNavigationBackend::poll_route(std::uint64_t now_ms)
         }
         const diesel::nav::Vec2 here{pose_.x, pose_.y};
         const double v = std::hypot(candidate.vx, candidate.vy);
-        const double horizon = std::max(0.10, v * eng_opt.preview_time_s);
+        const double horizon =
+            std::max(0.18, v * std::max(0.20, eng_opt.preview_time_s));
         const double scale_dir = v > 1e-9 ? horizon / v : 0.0;
         const diesel::nav::Vec2 ahead{pose_.x + candidate.vx * scale_dir,
                                       pose_.y + candidate.vy * scale_dir};

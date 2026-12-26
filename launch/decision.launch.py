@@ -10,7 +10,14 @@ from launch_ros.actions import Node
 
 from launch import LaunchDescription
 
-VALID_PROFILES = ("default", "balanced", "aggressive", "no_tunnel")
+VALID_PROFILES = (
+    "default",
+    "balanced",
+    "aggressive",
+    "no_tunnel",
+    "assessment_slalom",
+    "assessment_field_demo",
+)
 
 
 def _build_nodes(context):
