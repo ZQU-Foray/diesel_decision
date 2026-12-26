@@ -688,6 +688,13 @@ class DecisionNode : public rclcpp::Node {
             costmap_viz_dirty_ = true;
             return;
         }
+        // 已有有效地图且正在导航时跳过重复有效静态图重拷贝，避免 18
+        // 万格无意义开销。
+        if (diesel_navigation_.has_map() &&
+            (navigation_busy(diesel_navigation_.status()) ||
+             diesel_navigation_.route_active())) {
+            return;
+        }
         for (int y = 0; y < map.height(); ++y) {
             for (int x = 0; x < map.width(); ++x) {
                 const int value =

@@ -198,6 +198,7 @@ bool DieselNavigationBackend::rebuild_maps()
     }
     diesel::nav::apply_preferred_regions(query_map_, active_map_,
                                          active_regions_);
+    ++map_revision_;
     return true;
 }
 
@@ -256,9 +257,23 @@ bool DieselNavigationBackend::set_map(const diesel::nav::CostmapView &map)
 bool DieselNavigationBackend::set_dynamic_obstacles(
     const std::vector<diesel::nav::DynamicObstacle> &obstacles)
 {
-    // 空列表连续重复到达时跳过无意义的整图重膨胀，降低 7840HS CPU 占用。
-    if (dynamic_obstacles_.empty() && obstacles.empty()) {
-        return true;
+    // 障碍集未发生显著变化（含连续空列表）时跳过整图重膨胀，降低 7840HS CPU
+    // 占用。
+    if (dynamic_obstacles_.size() == obstacles.size()) {
+        bool same = true;
+        for (std::size_t i = 0; i < obstacles.size(); ++i) {
+            if (dist2d(dynamic_obstacles_[i].center.x,
+                       dynamic_obstacles_[i].center.y, obstacles[i].center.x,
+                       obstacles[i].center.y) > 0.01 ||
+                std::abs(dynamic_obstacles_[i].radius - obstacles[i].radius) >
+                    0.01) {
+                same = false;
+                break;
+            }
+        }
+        if (same) {
+            return true;
+        }
     }
     dynamic_obstacles_ = obstacles;
     if (!has_map_) {
@@ -417,6 +432,12 @@ bool DieselNavigationBackend::query_map_cost(double map_x, double map_y,
 
 void DieselNavigationBackend::build_route_guard_map(double radius)
 {
+    // 仅在底层地图/动态障碍版本变化或护栏半径漂移 > 1.5 cm 时重建护栏膨胀图，
+    // 避免 2.5 cm 高密图（512x352）下 20 Hz 反复全图膨胀拖垮 7840HS CPU。
+    if (route_guard_revision_ == map_revision_ && route_guard_radius_ >= 0.0 &&
+        std::abs(route_guard_radius_ - radius) <= 0.015) {
+        return;
+    }
     std::string error;
     if (route_guard_.width() != active_map_.width() ||
         route_guard_.height() != active_map_.height() ||
@@ -433,6 +454,8 @@ void DieselNavigationBackend::build_route_guard_map(double radius)
     }
     diesel::nav::apply_preferred_regions(route_guard_, active_map_,
                                          active_regions_);
+    route_guard_revision_ = map_revision_;
+    route_guard_radius_ = radius;
 }
 
 bool DieselNavigationBackend::plan_route_segments(std::size_t from_waypoint,

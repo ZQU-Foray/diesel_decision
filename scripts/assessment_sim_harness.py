@@ -21,6 +21,7 @@ import rclpy
 from diesel_decision.msg import PrototypeDecision
 from geometry_msgs.msg import Pose, PoseArray, TransformStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from tf2_ros import TransformBroadcaster
@@ -314,11 +315,6 @@ class AssessmentSimHarness(Node):
                 obs_msg.poses.append(p)
             self._obs_pub.publish(obs_msg)
 
-        # 每秒重发一次静态图以兼容晚启动的 RViz2。
-        if self._tick_count % 50 == 0:
-            self._grid.header.stamp = now_msg
-            self._map_pub.publish(self._grid)
-
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="2027.1.6 考核导航离线仿真演示台")
@@ -345,7 +341,9 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="开启中途动态障碍投放，演示实时避障与重规划",
     )
-    return parser.parse_args()
+    # ros2 launch 会自动附加 --ros-args 等参数，必须用 parse_known_args 忽略。
+    args, _ = parser.parse_known_args()
+    return args
 
 
 def main() -> None:
@@ -354,11 +352,12 @@ def main() -> None:
     node = AssessmentSimHarness(args)
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            node.destroy_node()
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":

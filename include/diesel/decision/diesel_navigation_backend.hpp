@@ -148,11 +148,14 @@ class DieselNavigationBackend final : public NavigationBackend {
     std::uint64_t last_poll_ms_{0};
     bool has_map_{false};
     bool has_pose_{false};
+    std::uint64_t map_revision_{0};
 
     // 连续多航点路线运行状态。
     diesel::nav::AstarPlanner route_planner_{};
     diesel::nav::PursuitController route_controller_{};
     diesel::nav::Costmap route_guard_{};
+    std::uint64_t route_guard_revision_{0};
+    double route_guard_radius_{-1.0};
     RouteOptions route_options_{};
     RouteState route_state_{};
     std::vector<NavigationGoal> route_waypoints_;
