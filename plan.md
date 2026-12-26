@@ -6,11 +6,12 @@
 
 分支：`feat/rmul2027-onboard-prep`（接续 M3.5 基线 `c9c6ca2`，落实用户拍板的方案 A：内嵌 `NavEngine` 跑全自动绕桩 + RViz2 四要素可视化 + 开源合规）。
 
-- [x] Commit 1：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.6 需求与工程决策，补齐仓根 Apache-2.0 `LICENSE` 与第三方开源依赖声明
-- [x] Commit 2：扩展 `DieselNavigationBackend` 支持连续多航点 A* 拼接 + 前向单调滑窗跟踪、动态障碍自动重规划、`invalidate_pose()` 与膨胀代价图只读导出 + 6 m × 1 m 绕桩闭环单测
-- [x] Commit 3：升级 `diesel_decision_node` 接入免裁判考核模式、`cmd_vel_frame` 车体系旋转、可选 `diesel_localization_ros`（`localization/state` + `dynamic_obstacles`）、`/decision/emergency_stop` 与 RViz2 四要素可视化话题
-- [x] Commit 4：新增 `assessment_slalom.yaml` / `assessment_field_demo.yaml`、`sentry_nav_assessment.rviz`、`launch/assessment.launch.py`、`scripts/assessment_sim_harness.py` 与 `test/smoke_assessment_ros_runtime.py`
-- [ ] Ubuntu 22.04.5 + ROS 2 Humble（`ubuntu22-vm`）全量实测验收（`AUTO` + `M3-A` + `diesel_localization_ros` 联合构建 + 绕桩/可视化冒烟 + 全量静态门禁），同步更新 `plan.md` / `decision.md` / `tree.md` 并推送远端
+- [x] Commit 1（`210d491`）：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.6 需求与工程决策，补齐仓根 Apache-2.0 `LICENSE` 与第三方开源依赖声明
+- [x] Commit 2（`1293846`）：扩展 `DieselNavigationBackend` 支持连续多航点 A* 拼接 + 前向单调滑窗跟踪、动态障碍自动重规划、`invalidate_pose()` 与膨胀代价图只读导出 + 6 m × 1 m 绕桩闭环单测
+- [x] Commit 3（`34a8c21`）：升级 `diesel_decision_node` 接入免裁判考核模式、`cmd_vel_frame` 车体系旋转、可选 `diesel_localization_ros`（`localization/state` + `dynamic_obstacles`）、`/decision/emergency_stop` 与 RViz2 四要素可视化话题
+- [x] Commit 4（`8c745a5`）：新增 `assessment_slalom.yaml` / `assessment_field_demo.yaml`、`sentry_nav_assessment.rviz`、`launch/assessment.launch.py`、`scripts/assessment_sim_harness.py` 与 `test/smoke_assessment_ros_runtime.py`
+- [x] Commit 5（`f46f117`）& Commit 6（`5525ad6`）：实测优化 2.5 cm 大图 `route_guard_` 代价图缓存（4× 加速）与 `ros2 launch` 参数解析，并修复 `diesel_localization_ros` 仅链接 `rosidl_typesupport_cpp` 目标避免上游可执行目标导出冲突
+- [x] Ubuntu 22.04.5 + ROS 2 Humble（`ubuntu22-vm`）全量实测验收：Suite A（`ci-ros2.yml` `AUTO` **12/12 PASS** `0.85 s` + `smoke_ros_runtime.py` OK `1.828 s`）、Suite B（Release **14/14 PASS** `7.52 s` + `smoke_assessment_ros_runtime.py` PASS `min_cone=0.508 m / min_dyn=0.550 m` + `assessment.launch.py` `slalom`/`field` 联跑通过）、Suite C（`diesel_localization_ros` 联合构建 **14/14 PASS** `7.60 s` + 活体 `LocalizationState` 失定位 fail-closed/恢复与 `DynamicObstacleArray` 清零 PASS）、Suite D（`clang-format` 47/47、`black` 9/9、`ruff`、`pytest` 3/3、`verify_m1.py` 5/5 全绿，残余节点 `0`），同步更新文档并推送远端
 
 ## M3.5：跨进程局部代价查询与结构化视觉语义预置（2026-12-19 启动）
 
@@ -319,13 +320,13 @@ P3 源码仍在同一工作区维护，Ubuntu 使用独立 `~/diesel_build/p3` �
 
 ## 当前 Agent State
 
-M3_5_ONBOARD_PREP_HUMBLE_VERIFIED
+M3_6_ASSESSMENT_HUMBLE_VERIFIED
 
 ## Before Snapshot
 
 历史基线 commit hash: 300b886（恢复前记录）
 M1 分支起点 commit hash: 750fde5
-当前分支: feat/rmul2027-onboard-prep（切自 PR #6 已审阅基线 cde6cf8，含 M3.5 LocalCostmapQuery 与结构化视觉语义预置）
+当前分支: feat/rmul2027-onboard-prep（切自 PR #6 已审阅基线 cde6cf8，含 M3.5 预置与 M3.6 2027.1.6 完整形态考核包，Ubuntu 22.04 Humble 全量验证通过）
 P5 基线提交: ae2e2aa；Ubuntu p5 五组 CTest 和 ROS 冒烟测试通过（用户截图）。
 P6 功能提交: 15324fc；全新 p7 目录编译并通过 CTest 6/6。先前 p6 构建的技能测试异常，
 可能与旧环境或产物混用有关；未经定位，不记录为已确认根因。

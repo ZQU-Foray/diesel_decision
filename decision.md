@@ -14,7 +14,11 @@ Decision: 在 `feat/rmul2027-onboard-prep` 分支以向后兼容方式落地 M3.
 
 Breaking Changes: 无破坏性 API 或消息变更；所有新增 ROS 参数均提供向后兼容默认值（`assessment_mode=false`、`cmd_vel_frame="base_footprint"` 在 `yaw=0` 与原行为一致）。
 
-Validation: 需求冻结与 `LICENSE` 先行提交；全部代码单元测试、Ubuntu 22.04.5 + ROS 2 Humble（`ubuntu22-vm`）Release 全量编译、CTest、绕桩/可视化 ROS 冒烟与格式化/命名门禁实测结果将于落地后补录。
+Validation: 2026-12-26 在 `ubuntu22-vm`（Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp 4.11.1`）完成 M3.6 全量实测并修复实跑暴露的 4 项工程问题（发卡弯内切余量与重复急停续跑偏移 `8c745a5`、`Costmap::stamp_obstacles` 与 `/clock` 时钟域对齐 `8c745a5`、2.5 cm `rmul_2027.pgm` 18 万格 `route_guard_` 缓存与 `ros2 launch --ros-args` 解析 `f46f117`、`diesel_localization_ros` 仅链接 `rosidl_typesupport_cpp` 避开上游导出可执行目标冲突 `5525ad6`）：
+- **Suite A（`ci-ros2.yml` Humble `AUTO --symlink-install -DCMAKE_BUILD_TYPE=Release`）**：`colcon test` **12/12 PASS**（`0.85 s`，`0 errors / 0 failures / 0 skipped`）、`smoke_ros_runtime.py` **OK**（`1.828 s`）；
+- **Suite B（`-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation>` Release）**：`ctest` **14/14 PASS**（`7.52 s`，`#1 diesel_nav_backend_test` `0.39 s`、`#14 diesel_real_map_integration_test` `6.28 s`）、`smoke_ros_runtime.py` **OK**（`1.838 s`）、`smoke_diesel_ros_runtime.py` **PASS**、`smoke_assessment_ros_runtime.py` **PASS**（`0.6 rad` 偏航绕 4 桩 + 中途急停 + 动态避障 + 8 路 RViz2 话题，`min_cone=0.508 m`、`min_dyn=0.550 m`、`cmds=590`）；`ros2 launch diesel_decision assessment.launch.py` `slalom`（`2.64 s`）与 `field`（实图 512×352 `rmul_2027.pgm`，`9.11 s`）带动态障碍注入联跑通过，残余节点 `0`；
+- **Suite C（`diesel_localization_ros` 联合构建与活体测试）**：CMake 探测并直接链接 `diesel_localization_ros::diesel_localization_ros__rosidl_typesupport_cpp`（`DIESEL_HAS_LOCALIZATION_MSGS=1`），`ctest` **14/14 PASS**（`7.60 s`）；隔离域活体测试验证 `LocalizationState` `STATE_OK`（`yaw=0.4`、屏蔽冲突 `/odom`、`DynamicObstacleArray` 渲染红圈、`cmd=(0.23, -0.19)`、`LOC_OK | obs=1`）→ `STATE_LOST`（拒回退合法 `/odom`、空数组即清障碍、瞬时归零 `0.00 m/s`、`PoseInvalidOrStale`、`POSE_STALE | obs=0`）→ `STATE_OK` 自动恢复续行全部通过，残余节点 `0`；
+- **Suite D（静态门禁与 Python 单测）**：`clang-format 23.1.5` 47/47 零差异、`black 26.10.1` 9/9 零差异、`ruff check --isolated .` PASS、`python3 -m pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.12 s`）、`verify_m1.py` 5/5 PASS（62 参数 / 17 BT 节点 / 0 非白名单命名残留）、7 份 YAML/RViz 解析通过。
 
 ## Decision
 

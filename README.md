@@ -35,6 +35,36 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 5. **开源审查合规**：
    - 补齐仓根标准 Apache-2.0 `LICENSE`（与 `package.xml` 一致），并在下文登记第三方开源依赖与许可证边界。
 
+> **M3.6 考核一键启动命令（Ubuntu 22.04 + ROS 2 Humble，离线录屏 / 实车共用）**：
+>
+> ```bash
+> source /opt/ros/humble/setup.bash
+> source <colcon 工作空间>/install/setup.bash
+> # 必做项 1（6 m × 1 m 全自动全速绕 4 桩 + RViz2，实车联调将 sim:=false 并接入定位/底盘）：
+> ros2 launch diesel_decision assessment.launch.py \
+>   scenario:=slalom sim:=true inject_dynamic:=true rviz:=true \
+>   nav_dir:=<diesel_navigation 路径>
+> # 选做项 3（RMUL 2027 真实 2.5 cm 场地循环避障展示 + RViz2 四要素可视化）：
+> ros2 launch diesel_decision assessment.launch.py \
+>   scenario:=field sim:=true inject_dynamic:=true rviz:=true \
+>   nav_dir:=<diesel_navigation 路径>
+> # 任一模式软件急停（transient_local 锁存，立即归零 /cmd_vel；置 false 续行）：
+> ros2 topic pub --once --qos-durability transient_local \
+>   /decision/emergency_stop std_msgs/msg/Bool "{data: true}"
+> ```
+>
+> **M3.6 全量实测基线（2026-12-26，`ubuntu22-vm` Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp 4.11.1`，分支 `feat/rmul2027-onboard-prep`）**：
+> - **Suite A（`ci-ros2.yml` Humble `AUTO --symlink-install -DCMAKE_BUILD_TYPE=Release`）**：
+>   `colcon test` **12/12 PASS**（`0.85 s`，`0 errors / 0 failures / 0 skipped`）、`smoke_ros_runtime.py` **OK**（`1.828 s`）；
+> - **Suite B（`-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation>` Release）**：
+>   `ctest` **14/14 PASS**（`7.52 s`，含 `#1 diesel_nav_backend_test` `0.39 s` 6 m × 1 m 绕桩/动态避障/失定位闭环与 `#14 diesel_real_map_integration_test` `6.28 s`）、`smoke_ros_runtime.py` **OK**（`1.838 s`）、`smoke_diesel_ros_runtime.py` **PASS**、
+>   `smoke_assessment_ros_runtime.py` **PASS**（`0.6 rad` 非零初始偏航全自动绕 4 桩 + 中途急停归零续行 + 动态避障 + 8 路 RViz2 话题验证，`min_cone=0.508 m`、`min_dyn=0.550 m`、`cmds=590`）；
+>   `ros2 launch diesel_decision assessment.launch.py` `slalom`（`2.64 s`）与 `field`（实图 512×352 `rmul_2027.pgm`，`9.11 s`）带动态障碍注入联跑均无报错且残余节点 `0`；
+> - **Suite C（`diesel_localization_ros` + `diesel_navigation` 联合构建与活体测试）**：
+>   CMake 直接链接 `diesel_localization_ros::diesel_localization_ros__rosidl_typesupport_cpp` 并启用 `DIESEL_HAS_LOCALIZATION_MSGS=1`，`ctest` **14/14 PASS**（`7.60 s`）；隔离域活体测试验证 `LocalizationState` `STATE_OK`（`yaw=0.4`、屏蔽冲突 `/odom`、消费 `DynamicObstacleArray` 渲染红圈、`cmd=(0.23, -0.19)`、`LOC_OK | obs=1`）→ `STATE_LOST`（拒回退合法 `/odom`、空数组即清障碍、瞬时归零 `0.00 m/s`、`PoseInvalidOrStale`、`POSE_STALE | obs=0`）→ `STATE_OK` 自动恢复续行全部通过，残余节点 `0`；
+> - **Suite D（静态门禁与 Python 单测）**：`clang-format 23.1.5` 47/47 文件 0 差异、`black 26.10.1` 9/9 文件 0 差异、`ruff check --isolated .` PASS、`python3 -m pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.12 s`）、`verify_m1.py` 5/5 PASS（62 参数 / 17 BT 节点 / 0 非白名单命名残留）、7 份 YAML/RViz 解析通过、私有宿主机路径清零。
+> - **真车联调前置提醒**：`diesel_platform/dev` 当前仍缺实车 `/cmd_vel → RoboLink` 串口桥节点（可复用 `diesel_simulation/src/diesel_sim_mcu/src/sim_mcu_bridge.cpp` 的 `UsbCdcPort + RoboLinkHostLink` 模板适配 `/dev/ttyACM*`）；联调前须先核对底盘坐标系与 `cmd_vel_frame`（默认 `base_footprint`）一致并测通物理急停与 `/decision/emergency_stop`。
+
 ## M3.5：跨进程局部代价查询与结构化视觉语义预置（2026-12-19 冻结）
 
 在 M3-A（真实 STEP 地图 4 场景全链路与 ROS 2 Humble 统一）基础上，面向 `diesel_interfaces#20`（D01–D22）与
