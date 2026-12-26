@@ -6,18 +6,33 @@
 #include "diesel/decision/trace_logger.hpp"
 #include "diesel_decision/msg/prototype_decision.hpp"
 #include "diesel_decision/msg/prototype_world.hpp"
+#include <algorithm>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <limits>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <stdexcept>
+#include <string>
+#include <vector>
 #ifdef DIESEL_HAS_NAV_ENGINE
 #include "diesel/decision/diesel_navigation_backend.hpp"
+#include <geometry_msgs/msg/point.hpp>
+#include <geometry_msgs/msg/pose_array.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <nav_msgs/msg/occupancy_grid.hpp>
 #include <nav_msgs/msg/odometry.hpp>
+#include <nav_msgs/msg/path.hpp>
+#include <visualization_msgs/msg/marker.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
+#ifdef DIESEL_HAS_LOCALIZATION_MSGS
+#include <diesel_localization_ros/msg/dynamic_obstacle_array.hpp>
+#include <diesel_localization_ros/msg/localization_state.hpp>
+#endif
 #endif
 
 namespace diesel::decision {
@@ -26,6 +41,21 @@ using PrototypeDecisionMsg = diesel_decision::msg::PrototypeDecision;
 using PrototypeWorldMsg = diesel_decision::msg::PrototypeWorld;
 
 namespace {
+
+#ifdef DIESEL_HAS_NAV_ENGINE
+// 2027 RMUL 3V3 实测哨兵车体外形尺寸（593 x 593 x 243 mm），用于 RViz2
+// 实体足迹显示。
+constexpr double kRobotLengthM = 0.593;
+constexpr double kRobotWidthM = 0.593;
+constexpr double kRobotHeightM = 0.243;
+// RViz2 实走轨迹最小采样间隔与最大保留点数，防止长时间演示内存增长。
+constexpr double kTrailMinStepM = 0.05;
+constexpr std::size_t kTrailMaxPoints = 2000;
+// 膨胀代价图默认节流发布周期（毫秒，4 Hz；地图或动态障碍变化时立即补发）。
+constexpr std::uint64_t kCostmapVizPeriodMs = 250;
+// 考核路线规划失败后的重试退避间隔（毫秒），防止堵死时 20 Hz 空转重算。
+constexpr std::uint64_t kAssessmentRetryCooldownMs = 1000;
+#endif
 
 std::uint64_t steady_ms()
 {
@@ -129,31 +159,50 @@ RectZone rect_from_param(const std::vector<double> &v, const char *name)
     return box;
 }
 
+struct ConeMarkerSpec {
+    double x = 0.0;
+    double y = 0.0;
+    double radius = 0.15;
+};
+
 } // 匿名命名空间
 
-/// 单线程 2027 RMUL 3V3 原型决策节点；默认模拟导航，可选 diesel 核心适配器。
+/// 单线程 2027 RMUL 3V3 哨兵决策与考核导航节点；默认模拟导航，可选 diesel
+/// 核心适配器。
 ///
 /// 话题契约：
-/// - 订阅 `/decision/prototype_world` (`PrototypeWorld`)
+/// - 订阅 `/decision/prototype_world` (`PrototypeWorld`，常规比赛/原型模式)
+/// - 订阅 `/decision/emergency_stop` (`std_msgs/Bool`，`transient_local`
+/// 锁存急停)
 /// - 发布 `/decision/prototype_status` (`PrototypeDecision`，含 4 通道正交意图)
-/// - 启用 `backend:=diesel` 时订阅 `map`、`odom`，发布 `cmd_vel`。
+/// - 启用 `backend:=diesel` 时：
+///   - 订阅 `map`、`odom`、可选 `localization/state` 与
+///   `localization/dynamic_obstacles`
+///     （若编译期检测到 `diesel_localization_ros`），以及标准回落
+///     `/decision/dynamic_obstacles_circles`；
+///   - 发布 `cmd_vel`（坐标系由 `cmd_vel_frame` 控制：`base_footprint` 或
+///   `map`）；
+///   - `viz_enabled:=true` 时发布 RViz2 四要素可视化话题：
+///     `/decision/viz/{robot_trail,robot_footprint,inflated_costmap,dynamic_obstacles,planned_path,waypoints,cmd_vel_arrow,hud_text}`。
 ///
 /// 关键 ROS 2 参数契约（完整默认值见 `config/decision.yaml`）：
 /// - `backend` (`string`, 默认 `"mock"`): 导航后端选择（`"mock"` 或
 /// `"diesel"`）。
-/// - `max_state_age_ms` / `max_event_age_ms` / `max_medium_age_ms` /
-///   `max_pose_age_ms` (`int`, 毫秒): 10 Hz / 1 Hz / 3 Hz /
-///   定位分级看门狗上限。
-/// - `buffer_energy_eco_j` / `buffer_energy_eco_exit_j` (`int`, 焦耳):
-///   底盘缓冲能量节能滞回进入与退出阈值（要求 `exit >= enter`）。
-/// - `tunnel_bypass_default` (`bool`, 默认 `false`):
-///   置 `true` 时开局直接绕外路并同步关闭 `DieselNavigationBackend`
-///   隧道强制通行区。
-/// - `dynamic_defend_scoring_enabled` (`bool`, 默认 `true`):
-///   是否启用中央区动态防守评分器；当无实时代价图（如 `mock` 后端）时
-///   `MapCellCost` 默认 fail-closed 并自动回落至静态 `central_defend_points`。
-/// - `trace_log_path` (`string`, 默认 `""`):
-///   JSONL 决策黑匣子输出路径，留空关闭；非空时启动即校验可写性，失败抛出异常。
+/// - `assessment_mode` (`bool`, 默认 `false`): 免裁判直启考核导航模式（需配合
+/// `backend:=diesel`）。
+/// - `assessment_waypoints` (`double[]`, 默认空): 考核航点扁平 `[x, y, yaw,
+/// ...]` 列表。
+/// - `assessment_loop` (`bool`, 默认 `false`): `false` 单趟到终点停机；`true`
+/// 循环巡航。
+/// - `assessment_continuous` (`bool`, 默认 `true`): `true` 连续拼接 A* +
+/// 滑窗跟踪；`false` 逐点启停。
+/// - `cmd_vel_frame` (`string`, 默认 `"base_footprint"`): `/cmd_vel`
+/// 坐标系（`"base_footprint"` / `"map"`）。
+/// - `pose_source` (`string`, 默认 `"auto"`): 位姿源策略（`"auto"` / `"odom"` /
+/// `"localization_state"`）。
+/// - `dynamic_obstacle_ttl_ms` (`int`, 默认 `500`):
+/// 动态障碍超时自动清除周期（毫秒）。
+/// - `viz_enabled` (`bool`, 默认 `true`): 是否发布 RViz2 四要素可视化话题。
 class DecisionNode : public rclcpp::Node {
   public:
     DecisionNode() : Node("diesel_decision_node")
@@ -285,6 +334,47 @@ class DecisionNode : public rclcpp::Node {
             static_cast<std::uint32_t>(bypass_after);
         recovery_ = FailureRecovery(recovery_cfg);
 
+        // M3.6 考核导航、定位/动态障碍与可视化参数（全构建无条件声明，保证 YAML
+        // 校验一致）。
+        assessment_mode_ = declare_parameter("assessment_mode", false);
+        assessment_loop_ = declare_parameter("assessment_loop", false);
+        assessment_continuous_ =
+            declare_parameter("assessment_continuous", true);
+        assessment_pass_radius_m_ =
+            declare_parameter("assessment_waypoint_pass_radius_m", 0.45);
+        assessment_goal_tol_m_ =
+            declare_parameter("assessment_goal_tolerance_m", 0.18);
+        assessment_window_len_m_ =
+            declare_parameter("assessment_window_length_m", 4.5);
+        cmd_vel_frame_ =
+            declare_parameter<std::string>("cmd_vel_frame", "base_footprint");
+        pose_source_ = declare_parameter<std::string>("pose_source", "auto");
+        const auto dyn_ttl = declare_parameter("dynamic_obstacle_ttl_ms", 500);
+        dynamic_obstacle_padding_m_ =
+            declare_parameter("dynamic_obstacle_padding_m", 0.05);
+        dynamic_obstacle_min_conf_ =
+            declare_parameter("dynamic_obstacle_min_confidence", 0.30);
+        viz_enabled_ = declare_parameter("viz_enabled", true);
+
+        if ((cmd_vel_frame_ != "base_footprint" && cmd_vel_frame_ != "map") ||
+            (pose_source_ != "auto" && pose_source_ != "odom" &&
+             pose_source_ != "localization_state") ||
+            dyn_ttl <= 0 || !std::isfinite(dynamic_obstacle_padding_m_) ||
+            dynamic_obstacle_padding_m_ < 0.0 ||
+            !std::isfinite(dynamic_obstacle_min_conf_) ||
+            dynamic_obstacle_min_conf_ < 0.0 ||
+            dynamic_obstacle_min_conf_ > 1.0 ||
+            !std::isfinite(assessment_pass_radius_m_) ||
+            assessment_pass_radius_m_ <= 0.0 ||
+            !std::isfinite(assessment_goal_tol_m_) ||
+            assessment_goal_tol_m_ <= 0.0 ||
+            !std::isfinite(assessment_window_len_m_) ||
+            assessment_window_len_m_ <= 0.5) {
+            throw std::invalid_argument(
+                "invalid assessment, localization or visualization parameters");
+        }
+        dynamic_obstacle_ttl_ms_ = static_cast<std::uint64_t>(dyn_ttl);
+
         SkillExecutorConfig config;
         config.goal_frame = declare_parameter<std::string>("goal_frame", "map");
         config.navigation_timeout_ms = static_cast<std::uint64_t>(nav_timeout);
@@ -308,8 +398,9 @@ class DecisionNode : public rclcpp::Node {
         }
 
         auto pose = [&config](const std::vector<double> &v) {
-            if (v.size() != 3) {
-                throw std::invalid_argument("pose needs x, y, yaw");
+            if (v.size() != 3 || !std::isfinite(v[0]) || !std::isfinite(v[1]) ||
+                !std::isfinite(v[2])) {
+                throw std::invalid_argument("pose needs finite x, y, yaw");
             }
             return NavigationGoal{config.goal_frame, v[0], v[1], v[2]};
         };
@@ -350,6 +441,49 @@ class DecisionNode : public rclcpp::Node {
                 pose({defend_pts[i], defend_pts[i + 1], defend_pts[i + 2]}));
         }
 
+        const auto assess_wps = declare_parameter<std::vector<double>>(
+            "assessment_waypoints", std::vector<double>{});
+        if (assess_wps.size() % 3 != 0) {
+            throw std::invalid_argument(
+                "assessment_waypoints must contain x,y,yaw triples");
+        }
+        for (std::size_t i = 0; i + 2 < assess_wps.size(); i += 3) {
+            assessment_waypoints_.push_back(
+                pose({assess_wps[i], assess_wps[i + 1], assess_wps[i + 2]}));
+        }
+        const auto cone_raw = declare_parameter<std::vector<double>>(
+            "assessment_cone_markers", std::vector<double>{});
+        if (cone_raw.size() % 3 != 0) {
+            throw std::invalid_argument(
+                "assessment_cone_markers must contain x,y,radius triples");
+        }
+        for (std::size_t i = 0; i + 2 < cone_raw.size(); i += 3) {
+            if (!std::isfinite(cone_raw[i]) ||
+                !std::isfinite(cone_raw[i + 1]) ||
+                !std::isfinite(cone_raw[i + 2]) || cone_raw[i + 2] <= 0.0) {
+                throw std::invalid_argument("invalid assessment_cone_markers");
+            }
+            assessment_cones_.push_back(
+                {cone_raw[i], cone_raw[i + 1], cone_raw[i + 2]});
+        }
+        if (assessment_mode_) {
+            if (backend != "diesel") {
+                throw std::invalid_argument(
+                    "assessment_mode requires backend:=diesel");
+            }
+            if (assessment_waypoints_.empty()) {
+                throw std::invalid_argument(
+                    "assessment_mode requires non-empty assessment_waypoints");
+            }
+        }
+#ifndef DIESEL_HAS_LOCALIZATION_MSGS
+        if (pose_source_ == "localization_state") {
+            throw std::invalid_argument(
+                "pose_source=localization_state requires "
+                "diesel_localization_ros");
+        }
+#endif
+
 #ifdef DIESEL_HAS_NAV_ENGINE
         use_diesel_ = backend == "diesel";
         if (use_diesel_) {
@@ -380,95 +514,77 @@ class DecisionNode : public rclcpp::Node {
             diesel_navigation_.set_tunnel_enabled(!tunnel_bypass_default_);
             velocity_pub_ =
                 create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
+
             const auto map_qos =
                 rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
             map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
                 "map", map_qos,
                 [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr input) {
-                    diesel::nav::Costmap map;
-                    std::string error;
-                    const auto &info = input->info;
-                    if (input->header.frame_id != "map" ||
-                        info.width > static_cast<std::uint32_t>(
-                                         std::numeric_limits<int>::max()) ||
-                        info.height > static_cast<std::uint32_t>(
-                                          std::numeric_limits<int>::max()) ||
-                        !std::isfinite(info.origin.position.x) ||
-                        !std::isfinite(info.origin.position.y) ||
-                        std::abs(info.origin.orientation.x) > 1e-6 ||
-                        std::abs(info.origin.orientation.y) > 1e-6 ||
-                        std::abs(info.origin.orientation.z) > 1e-6 ||
-                        std::abs(info.origin.orientation.w - 1.0) > 1e-6 ||
-                        input->data.size() !=
-                            static_cast<std::size_t>(info.width) *
-                                info.height ||
-                        !map.init(
-                            static_cast<int>(info.width),
-                            static_cast<int>(info.height), info.resolution,
-                            {info.origin.position.x, info.origin.position.y},
-                            &error)) {
-                        RCLCPP_ERROR(get_logger(), "invalid navigation map");
-                        diesel_navigation_.invalidate_map();
-                        return;
-                    }
-                    for (int y = 0; y < map.height(); ++y) {
-                        for (int x = 0; x < map.width(); ++x) {
-                            const int value =
-                                input->data[static_cast<std::size_t>(y) *
-                                                info.width +
-                                            x];
-                            map.set_cost(x, y,
-                                         value < 0 ? diesel::nav::kCostUnknown
-                                         : value >= 65
-                                             ? diesel::nav::kCostLethal
-                                             : diesel::nav::kCostFree);
-                        }
-                    }
-                    if (!diesel_navigation_.set_map(map)) {
-                        RCLCPP_WARN(
-                            get_logger(),
-                            "navigation map update skipped or rejected");
-                    }
+                    on_map(*input);
                 });
-            odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
-                "odom", 10,
-                [this](nav_msgs::msg::Odometry::ConstSharedPtr input) {
-                    if (input->header.frame_id != "map" ||
-                        (input->header.stamp.sec == 0 &&
-                         input->header.stamp.nanosec == 0) ||
-                        input->header.stamp.sec < 0 ||
-                        input->header.stamp.nanosec >= 1000000000u) {
-                        return;
-                    }
-                    const double age_ms =
-                        (get_clock()->now() -
-                         rclcpp::Time(input->header.stamp,
-                                      get_clock()->get_clock_type()))
-                            .seconds() *
-                        1000.0;
-                    if (age_ms < 0.0 ||
-                        age_ms > static_cast<double>(policy_.max_pose_age_ms)) {
-                        return;
-                    }
-                    const auto &p = input->pose.pose.position;
-                    const auto &q = input->pose.pose.orientation;
-                    const double yaw =
-                        std::atan2(2.0 * (q.w * q.z + q.x * q.y),
-                                   1.0 - 2.0 * (q.y * q.y + q.z * q.z));
-                    const auto now_local = steady_ms();
-                    const bool finite =
-                        std::isfinite(p.x) && std::isfinite(p.y) &&
-                        std::isfinite(q.x) && std::isfinite(q.y) &&
-                        std::isfinite(q.z) && std::isfinite(q.w) &&
-                        std::isfinite(yaw);
-                    diesel_navigation_.set_pose({p.x, p.y, yaw}, now_local);
-                    if (!finite) {
-                        odom_pose_.reset();
-                        return;
-                    }
-                    odom_pose_ = NavigationGoal{"map", p.x, p.y, yaw};
-                    odom_pose_ms_ = now_local;
+
+            if (pose_source_ != "localization_state") {
+                odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
+                    "odom", 10,
+                    [this](nav_msgs::msg::Odometry::ConstSharedPtr input) {
+                        on_odom(*input);
+                    });
+            }
+
+#ifdef DIESEL_HAS_LOCALIZATION_MSGS
+            if (pose_source_ != "odom") {
+                const auto loc_state_qos =
+                    rclcpp::QoS(10).reliable().transient_local();
+                loc_state_sub_ = create_subscription<
+                    diesel_localization_ros::msg::LocalizationState>(
+                    "localization/state", loc_state_qos,
+                    [this](diesel_localization_ros::msg::LocalizationState::
+                               ConstSharedPtr input) {
+                        on_localization_state(*input);
+                    });
+            }
+            loc_obstacles_sub_ = create_subscription<
+                diesel_localization_ros::msg::DynamicObstacleArray>(
+                "localization/dynamic_obstacles", rclcpp::QoS(10).reliable(),
+                [this](diesel_localization_ros::msg::DynamicObstacleArray::
+                           ConstSharedPtr input) {
+                    on_localization_obstacles(*input);
                 });
+#endif
+
+            // 通用圆形动态障碍回落话题（离线 VM 演示或无定位包测试时使用）。
+            sim_obstacles_sub_ =
+                create_subscription<geometry_msgs::msg::PoseArray>(
+                    "/decision/dynamic_obstacles_circles", 10,
+                    [this](
+                        geometry_msgs::msg::PoseArray::ConstSharedPtr input) {
+                        on_circle_obstacles(*input);
+                    });
+
+            if (viz_enabled_) {
+                viz_trail_pub_ = create_publisher<nav_msgs::msg::Path>(
+                    "/decision/viz/robot_trail", 10);
+                viz_planned_path_pub_ = create_publisher<nav_msgs::msg::Path>(
+                    "/decision/viz/planned_path", 10);
+                viz_costmap_pub_ =
+                    create_publisher<nav_msgs::msg::OccupancyGrid>(
+                        "/decision/viz/inflated_costmap", map_qos);
+                viz_obstacles_pub_ =
+                    create_publisher<visualization_msgs::msg::MarkerArray>(
+                        "/decision/viz/dynamic_obstacles", 10);
+                viz_waypoints_pub_ =
+                    create_publisher<visualization_msgs::msg::MarkerArray>(
+                        "/decision/viz/waypoints", 10);
+                viz_footprint_pub_ =
+                    create_publisher<visualization_msgs::msg::Marker>(
+                        "/decision/viz/robot_footprint", 10);
+                viz_vel_arrow_pub_ =
+                    create_publisher<visualization_msgs::msg::Marker>(
+                        "/decision/viz/cmd_vel_arrow", 10);
+                viz_hud_pub_ =
+                    create_publisher<visualization_msgs::msg::Marker>(
+                        "/decision/viz/hud_text", 10);
+            }
         }
 #endif
 
@@ -506,26 +622,796 @@ class DecisionNode : public rclcpp::Node {
                 received_ms_ = steady_ms();
                 received_ = true;
             });
+        const auto estop_qos =
+            rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
+        estop_sub_ = create_subscription<std_msgs::msg::Bool>(
+            "/decision/emergency_stop", estop_qos,
+            [this](std_msgs::msg::Bool::ConstSharedPtr input) {
+                external_estop_ = input->data;
+            });
         timer_ = create_wall_timer(std::chrono::milliseconds(period),
                                    [this] { step(); });
-        RCLCPP_INFO(get_logger(), "M1 prototype runtime started: %s navigation",
-                    backend.c_str());
+        RCLCPP_INFO(
+            get_logger(),
+            "diesel_decision_node started: backend=%s assessment_mode=%s "
+            "cmd_vel_frame=%s pose_source=%s viz=%s",
+            backend.c_str(), assessment_mode_ ? "true" : "false",
+            cmd_vel_frame_.c_str(), pose_source_.c_str(),
+            viz_enabled_ ? "true" : "false");
     }
 
   private:
+    double stamp_age_ms(const builtin_interfaces::msg::Time &stamp,
+                        const rclcpp::Time &ros_now) const
+    {
+        if (stamp.sec < 0 || stamp.nanosec >= 1000000000u ||
+            (stamp.sec == 0 && stamp.nanosec == 0)) {
+            return -1.0;
+        }
+        return static_cast<double>(
+                   (ros_now - rclcpp::Time(stamp, ros_now.get_clock_type()))
+                       .nanoseconds()) /
+               1e6;
+    }
+
+    std::int64_t stamp_to_ns(const builtin_interfaces::msg::Time &stamp) const
+    {
+        return static_cast<std::int64_t>(stamp.sec) * 1000000000LL +
+               static_cast<std::int64_t>(stamp.nanosec);
+    }
+
+#ifdef DIESEL_HAS_NAV_ENGINE
+    void on_map(const nav_msgs::msg::OccupancyGrid &input)
+    {
+        diesel::nav::Costmap map;
+        std::string error;
+        const auto &info = input.info;
+        if (input.header.frame_id != "map" ||
+            info.width >
+                static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+            info.height >
+                static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+            !std::isfinite(info.origin.position.x) ||
+            !std::isfinite(info.origin.position.y) ||
+            std::abs(info.origin.orientation.x) > 1e-6 ||
+            std::abs(info.origin.orientation.y) > 1e-6 ||
+            std::abs(info.origin.orientation.z) > 1e-6 ||
+            std::abs(info.origin.orientation.w - 1.0) > 1e-6 ||
+            input.data.size() !=
+                static_cast<std::size_t>(info.width) * info.height ||
+            !map.init(static_cast<int>(info.width),
+                      static_cast<int>(info.height), info.resolution,
+                      {info.origin.position.x, info.origin.position.y},
+                      &error)) {
+            RCLCPP_ERROR(get_logger(), "invalid navigation map");
+            diesel_navigation_.invalidate_map();
+            costmap_viz_dirty_ = true;
+            return;
+        }
+        for (int y = 0; y < map.height(); ++y) {
+            for (int x = 0; x < map.width(); ++x) {
+                const int value =
+                    input.data[static_cast<std::size_t>(y) * info.width + x];
+                map.set_cost(x, y,
+                             value < 0     ? diesel::nav::kCostUnknown
+                             : value >= 65 ? diesel::nav::kCostLethal
+                                           : diesel::nav::kCostFree);
+            }
+        }
+        if (!diesel_navigation_.set_map(map)) {
+            RCLCPP_WARN(get_logger(),
+                        "navigation map update skipped or rejected");
+        } else {
+            costmap_viz_dirty_ = true;
+        }
+    }
+
+    void on_odom(const nav_msgs::msg::Odometry &input)
+    {
+        const auto now_local = steady_ms();
+        // 当 pose_source==auto 且 L3 localization/state 处于活跃流时，禁止 odom
+        // 越权覆盖 localization/state 的 pose_valid 安全否决。
+        if (pose_source_ == "auto" && loc_state_seen_ &&
+            now_local >= loc_state_rx_ms_ &&
+            now_local - loc_state_rx_ms_ <= policy_.max_pose_age_ms * 2) {
+            return;
+        }
+        const double age_ms =
+            stamp_age_ms(input.header.stamp, get_clock()->now());
+        if (input.header.frame_id != "map" || !std::isfinite(age_ms) ||
+            age_ms < 0.0 ||
+            age_ms > static_cast<double>(policy_.max_pose_age_ms)) {
+            return;
+        }
+        const auto &p = input.pose.pose.position;
+        const auto &q = input.pose.pose.orientation;
+        const double yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y),
+                                      1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+        const bool finite = std::isfinite(p.x) && std::isfinite(p.y) &&
+                            std::isfinite(q.x) && std::isfinite(q.y) &&
+                            std::isfinite(q.z) && std::isfinite(q.w) &&
+                            std::isfinite(yaw);
+        diesel_navigation_.set_pose({p.x, p.y, yaw}, now_local);
+        if (!finite) {
+            odom_pose_.reset();
+            return;
+        }
+        odom_pose_ = NavigationGoal{"map", p.x, p.y, yaw};
+        odom_pose_ms_ = now_local;
+        loc_health_label_ = "ODOM_OK";
+    }
+
+#ifdef DIESEL_HAS_LOCALIZATION_MSGS
+    void on_localization_state(
+        const diesel_localization_ros::msg::LocalizationState &input)
+    {
+        const auto now_local = steady_ms();
+        loc_state_seen_ = true;
+        loc_state_rx_ms_ = now_local;
+
+        using LocMsg = diesel_localization_ros::msg::LocalizationState;
+        const double age_ms =
+            stamp_age_ms(input.header.stamp, get_clock()->now());
+        const bool age_sec_ok =
+            std::isfinite(input.age_sec) && input.age_sec >= 0.0 &&
+            input.age_sec * 1000.0 <=
+                static_cast<double>(policy_.max_pose_age_ms);
+        const auto &p = input.pose.pose.position;
+        const auto &q = input.pose.pose.orientation;
+        const double yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y),
+                                      1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+        const bool finite = std::isfinite(p.x) && std::isfinite(p.y) &&
+                            std::isfinite(q.x) && std::isfinite(q.y) &&
+                            std::isfinite(q.z) && std::isfinite(q.w) &&
+                            std::isfinite(yaw);
+
+        const bool state_ok = input.pose_valid &&
+                              input.state != LocMsg::STATE_LOST &&
+                              input.state != LocMsg::STATE_INITIALIZING;
+        if (input.header.frame_id != "map" || !state_ok || !finite ||
+            !std::isfinite(age_ms) || age_ms < 0.0 ||
+            age_ms > static_cast<double>(policy_.max_pose_age_ms) ||
+            !age_sec_ok) {
+            diesel_navigation_.invalidate_pose();
+            odom_pose_.reset();
+            loc_health_label_ =
+                input.state == LocMsg::STATE_INITIALIZING ? "LOC_INIT"
+                : input.state == LocMsg::STATE_LOST       ? "LOC_LOST"
+                                                          : "LOC_INVALID";
+            return;
+        }
+        diesel_navigation_.set_pose({p.x, p.y, yaw}, now_local);
+        odom_pose_ = NavigationGoal{"map", p.x, p.y, yaw};
+        odom_pose_ms_ = now_local;
+        loc_health_label_ =
+            input.state == LocMsg::STATE_DEGRADED ? "LOC_DEGRADED" : "LOC_OK";
+    }
+
+    void on_localization_obstacles(
+        const diesel_localization_ros::msg::DynamicObstacleArray &input)
+    {
+        const double age_ms =
+            stamp_age_ms(input.header.stamp, get_clock()->now());
+        if (input.header.frame_id != "map" || !std::isfinite(age_ms) ||
+            age_ms < 0.0 ||
+            age_ms > static_cast<double>(dynamic_obstacle_ttl_ms_)) {
+            return;
+        }
+        const std::int64_t stamp_ns = stamp_to_ns(input.header.stamp);
+        // 拒绝重复或倒退时间戳快照，禁止过期重发延长动态障碍 TTL。
+        if (has_dyn_obs_stamp_ && stamp_ns <= last_dyn_obs_stamp_ns_) {
+            return;
+        }
+        std::vector<diesel::nav::DynamicObstacle> parsed;
+        parsed.reserve(input.obstacles.size());
+        for (const auto &obs : input.obstacles) {
+            if (!std::isfinite(obs.centroid.x) ||
+                !std::isfinite(obs.centroid.y) || !std::isfinite(obs.size.x) ||
+                !std::isfinite(obs.size.y) || !std::isfinite(obs.confidence) ||
+                obs.confidence < dynamic_obstacle_min_conf_) {
+                continue;
+            }
+            const double half_diag =
+                0.5 * std::hypot(std::max(0.0, obs.size.x),
+                                 std::max(0.0, obs.size.y));
+            const double radius =
+                std::clamp(half_diag + dynamic_obstacle_padding_m_, 0.05, 2.5);
+            parsed.push_back(
+                {{obs.centroid.x, obs.centroid.y}, radius, stamp_ns});
+        }
+        apply_dynamic_obstacles(parsed, stamp_ns, steady_ms());
+    }
+#endif
+
+    void on_circle_obstacles(const geometry_msgs::msg::PoseArray &input)
+    {
+        const double age_ms =
+            stamp_age_ms(input.header.stamp, get_clock()->now());
+        if (input.header.frame_id != "map" || !std::isfinite(age_ms) ||
+            age_ms < 0.0 ||
+            age_ms > static_cast<double>(dynamic_obstacle_ttl_ms_)) {
+            return;
+        }
+        const std::int64_t stamp_ns = stamp_to_ns(input.header.stamp);
+        if (has_dyn_obs_stamp_ && stamp_ns <= last_dyn_obs_stamp_ns_) {
+            return;
+        }
+        std::vector<diesel::nav::DynamicObstacle> parsed;
+        parsed.reserve(input.poses.size());
+        for (const auto &p : input.poses) {
+            if (!std::isfinite(p.position.x) || !std::isfinite(p.position.y) ||
+                !std::isfinite(p.position.z) || p.position.z <= 0.0) {
+                continue;
+            }
+            const double radius = std::clamp(
+                p.position.z + dynamic_obstacle_padding_m_, 0.05, 2.5);
+            parsed.push_back({{p.position.x, p.position.y}, radius, stamp_ns});
+        }
+        apply_dynamic_obstacles(parsed, stamp_ns, steady_ms());
+    }
+
+    void apply_dynamic_obstacles(
+        const std::vector<diesel::nav::DynamicObstacle> &parsed,
+        std::int64_t stamp_ns, std::uint64_t now_local)
+    {
+        has_dyn_obs_stamp_ = true;
+        last_dyn_obs_stamp_ns_ = stamp_ns;
+        dynamic_obstacles_rx_ms_ = now_local;
+        const bool had_obs = !diesel_navigation_.dynamic_obstacles().empty();
+        (void)diesel_navigation_.set_dynamic_obstacles(parsed);
+        if (had_obs || !parsed.empty()) {
+            costmap_viz_dirty_ = true;
+        }
+    }
+
+    void expire_dynamic_obstacles(std::uint64_t now_ms)
+    {
+        if (diesel_navigation_.dynamic_obstacles().empty()) {
+            return;
+        }
+        if (now_ms < dynamic_obstacles_rx_ms_ ||
+            now_ms - dynamic_obstacles_rx_ms_ > dynamic_obstacle_ttl_ms_) {
+            (void)diesel_navigation_.set_dynamic_obstacles({});
+            costmap_viz_dirty_ = true;
+        }
+    }
+
+    void publish_cmd_vel(const diesel::nav::VelocityCommand &velocity,
+                         std::uint64_t now_ms)
+    {
+        geometry_msgs::msg::Twist command;
+        if (cmd_vel_frame_ == "base_footprint" &&
+            diesel_navigation_.has_valid_pose(now_ms)) {
+            const double yaw = diesel_navigation_.last_pose().yaw;
+            const double c = std::cos(yaw);
+            const double s = std::sin(yaw);
+            command.linear.x = velocity.vx * c + velocity.vy * s;
+            command.linear.y = -velocity.vx * s + velocity.vy * c;
+        } else {
+            command.linear.x = velocity.vx;
+            command.linear.y = velocity.vy;
+        }
+        command.angular.z = velocity.omega;
+        velocity_pub_->publish(command);
+    }
+
+    void step_assessment(std::uint64_t now_ms, const rclcpp::Time &ros_now)
+    {
+        diesel_navigation_.set_tunnel_enabled(!tunnel_bypass_default_);
+        const bool ready = diesel_navigation_.ready(now_ms);
+        std::string phase = "Idle";
+        std::string reason = "AssessmentReady";
+        std::string detail = "waiting_map_or_pose";
+        std::size_t wp_idx = assessment_discrete_index_;
+        diesel::nav::VelocityCommand map_vel{};
+
+        if (external_estop_) {
+            if (diesel_navigation_.route_active()) {
+                assessment_resume_index_ =
+                    diesel_navigation_.route_state().current_waypoint;
+                diesel_navigation_.cancel_route(now_ms);
+            }
+            if (navigation_busy(diesel_navigation_.status())) {
+                diesel_navigation_.cancel(now_ms);
+            }
+            phase = "Idle";
+            reason = "EmergencyStop";
+            detail = "external_emergency_stop";
+        } else if (assessment_finished_ && !assessment_loop_) {
+            phase = "Succeeded";
+            reason = "AssessmentCompleted";
+            detail = "slalom_completed";
+            wp_idx = assessment_waypoints_.size();
+        } else if (!ready) {
+            if (diesel_navigation_.route_active()) {
+                assessment_resume_index_ =
+                    diesel_navigation_.route_state().current_waypoint;
+                diesel_navigation_.cancel_route(now_ms);
+            }
+            if (navigation_busy(diesel_navigation_.status())) {
+                diesel_navigation_.cancel(now_ms);
+            }
+            phase = "Idle";
+            reason = diesel_navigation_.has_map() ? "PoseInvalidOrStale"
+                                                  : "MapUnavailable";
+            detail = diesel_navigation_.has_map() ? "waiting_valid_pose"
+                                                  : "waiting_map";
+        } else if (assessment_continuous_) {
+            if (!diesel_navigation_.route_active()) {
+                if (assessment_last_fail_ms_ > 0 &&
+                    now_ms >= assessment_last_fail_ms_ &&
+                    now_ms - assessment_last_fail_ms_ <
+                        kAssessmentRetryCooldownMs) {
+                    phase = "Failed";
+                    reason = "RouteRetryCooldown";
+                    detail = "waiting_replan_cooldown";
+                } else {
+                    const std::size_t start_idx =
+                        std::min(assessment_resume_index_,
+                                 assessment_waypoints_.size() - 1);
+                    std::vector<NavigationGoal> remaining(
+                        assessment_waypoints_.begin() +
+                            static_cast<std::ptrdiff_t>(start_idx),
+                        assessment_waypoints_.end());
+                    RouteOptions opts;
+                    // 若从中途续跑循环路线，先跑完剩余半圈再恢复整圈循环。
+                    opts.loop = assessment_loop_ && (start_idx == 0);
+                    opts.waypoint_pass_radius_m = assessment_pass_radius_m_;
+                    opts.goal_tolerance_m = assessment_goal_tol_m_;
+                    opts.window_length_m = assessment_window_len_m_;
+                    if (diesel_navigation_.start_route(remaining, now_ms,
+                                                       opts)) {
+                        assessment_resume_offset_ = start_idx;
+                        assessment_last_fail_ms_ = 0;
+                        if (!assessment_timer_started_) {
+                            assessment_timer_started_ = true;
+                            assessment_run_start_ms_ = now_ms;
+                        }
+                        RCLCPP_INFO(get_logger(),
+                                    "考核连续路线启动：航点数=%zu（从 #%zu "
+                                    "续行），loop=%s",
+                                    assessment_waypoints_.size(), start_idx + 1,
+                                    assessment_loop_ ? "true" : "false");
+                    } else {
+                        assessment_last_fail_ms_ = now_ms;
+                        phase = "Failed";
+                        reason = "RoutePlanFailed";
+                        detail = diesel::nav::to_string(
+                            diesel_navigation_.route_state().last_error);
+                    }
+                }
+            }
+            if (diesel_navigation_.route_active()) {
+                diesel_navigation_.poll_route(now_ms);
+                const auto st = diesel_navigation_.route_state();
+                wp_idx =
+                    std::min(assessment_waypoints_.size(),
+                             assessment_resume_offset_ + st.current_waypoint);
+                assessment_resume_index_ =
+                    std::min(wp_idx, assessment_waypoints_.size() - 1);
+                assessment_elapsed_s_ =
+                    static_cast<double>(now_ms - assessment_run_start_ms_) /
+                    1000.0;
+                if (st.status == NavigationStatus::Succeeded) {
+                    if (assessment_loop_) {
+                        assessment_resume_index_ = 0;
+                        assessment_resume_offset_ = 0;
+                        phase = "Running";
+                        reason = "AssessmentLapRestart";
+                        detail = "restarting_full_loop";
+                    } else {
+                        assessment_finished_ = true;
+                        phase = "Succeeded";
+                        reason = "AssessmentCompleted";
+                        detail = "slalom_completed";
+                        RCLCPP_INFO(get_logger(),
+                                    "考核路线完成！总用时=%.2f s，里程=%.2f "
+                                    "m，重规划=%d 次",
+                                    assessment_elapsed_s_, st.total_distance_m,
+                                    st.replan_count);
+                    }
+                } else if (st.status == NavigationStatus::Failed) {
+                    assessment_last_fail_ms_ = now_ms;
+                    phase = "Failed";
+                    reason = "RouteExecutionFailed";
+                    detail = diesel::nav::to_string(st.last_error);
+                } else {
+                    phase = "Running";
+                    reason = "AssessmentRouteRunning";
+                    detail = "following_continuous_route";
+                    map_vel = diesel_navigation_.command();
+                }
+            }
+        } else {
+            // 逐航点常规模式（供需要停靠检验的演示路线使用）。
+            diesel_navigation_.poll(now_ms);
+            if (!assessment_timer_started_) {
+                assessment_timer_started_ = true;
+                assessment_run_start_ms_ = now_ms;
+            }
+            const auto st = diesel_navigation_.status();
+            if (st == NavigationStatus::Succeeded) {
+                ++assessment_discrete_index_;
+                if (assessment_discrete_index_ >=
+                    assessment_waypoints_.size()) {
+                    if (assessment_loop_) {
+                        assessment_discrete_index_ = 0;
+                    } else {
+                        assessment_finished_ = true;
+                    }
+                }
+            }
+            if (assessment_finished_) {
+                phase = "Succeeded";
+                reason = "AssessmentCompleted";
+                detail = "discrete_route_completed";
+                wp_idx = assessment_waypoints_.size();
+            } else {
+                if (!navigation_busy(diesel_navigation_.status())) {
+                    (void)diesel_navigation_.start(
+                        assessment_waypoints_[assessment_discrete_index_],
+                        now_ms);
+                }
+                assessment_elapsed_s_ =
+                    static_cast<double>(now_ms - assessment_run_start_ms_) /
+                    1000.0;
+                wp_idx = assessment_discrete_index_;
+                if (diesel_navigation_.status() == NavigationStatus::Running) {
+                    phase = "Running";
+                    reason = "AssessmentWaypointRunning";
+                    detail = "following_waypoint";
+                    map_vel = diesel_navigation_.command();
+                } else {
+                    phase = "Failed";
+                    reason = "WaypointPlanFailed";
+                    detail =
+                        diesel::nav::to_string(diesel_navigation_.last_error());
+                }
+            }
+        }
+
+        publish_cmd_vel(map_vel, now_ms);
+        if (viz_enabled_) {
+            publish_visualization(now_ms, ros_now, map_vel, phase, reason,
+                                  wp_idx);
+        }
+
+        PrototypeDecisionMsg output;
+        output.header.stamp = ros_now;
+        output.skill = "Patrol";
+        output.effective_skill = phase == "Running" ? "Patrol" : "Hold";
+        output.reason = reason;
+        output.dispatch_reason = reason;
+        output.skill_failures = 0;
+        output.active_skill = phase == "Running" ? "Patrol" : "Hold";
+        output.phase = phase;
+        output.detail = detail;
+        output.chassis_mode = phase == "Running" ? "FastMove" : "Stop";
+        output.aim_policy = "None";
+        output.fire_policy = "HoldFire";
+        output.tunnel_bypass_active = tunnel_bypass_default_;
+        output.patrol_index = static_cast<std::uint32_t>(wp_idx);
+        publisher_->publish(output);
+    }
+
+    void publish_visualization(std::uint64_t now_ms,
+                               const rclcpp::Time &ros_now,
+                               const diesel::nav::VelocityCommand &map_vel,
+                               const std::string &phase,
+                               const std::string &reason,
+                               std::size_t current_wp_idx)
+    {
+        const bool pose_ok = diesel_navigation_.has_valid_pose(now_ms);
+        const auto pose = diesel_navigation_.last_pose();
+
+        // 1) 定位：实走轨迹（Path）与 593 mm 实体车体足迹（Marker）。
+        if (pose_ok) {
+            if (trail_msg_.poses.empty() ||
+                std::hypot(pose.x - trail_msg_.poses.back().pose.position.x,
+                           pose.y - trail_msg_.poses.back().pose.position.y) >=
+                    kTrailMinStepM) {
+                geometry_msgs::msg::PoseStamped ps;
+                ps.header.stamp = ros_now;
+                ps.header.frame_id = "map";
+                ps.pose.position.x = pose.x;
+                ps.pose.position.y = pose.y;
+                ps.pose.position.z = 0.02;
+                ps.pose.orientation.z = std::sin(pose.yaw * 0.5);
+                ps.pose.orientation.w = std::cos(pose.yaw * 0.5);
+                if (trail_msg_.poses.size() >= kTrailMaxPoints) {
+                    trail_msg_.poses.erase(trail_msg_.poses.begin());
+                }
+                trail_msg_.poses.push_back(ps);
+            }
+            trail_msg_.header.stamp = ros_now;
+            trail_msg_.header.frame_id = "map";
+            viz_trail_pub_->publish(trail_msg_);
+
+            visualization_msgs::msg::Marker fp;
+            fp.header.stamp = ros_now;
+            fp.header.frame_id = "map";
+            fp.ns = "robot_footprint";
+            fp.id = 0;
+            fp.type = visualization_msgs::msg::Marker::CUBE;
+            fp.action = visualization_msgs::msg::Marker::ADD;
+            fp.pose.position.x = pose.x;
+            fp.pose.position.y = pose.y;
+            fp.pose.position.z = kRobotHeightM * 0.5;
+            fp.pose.orientation.z = std::sin(pose.yaw * 0.5);
+            fp.pose.orientation.w = std::cos(pose.yaw * 0.5);
+            fp.scale.x = kRobotLengthM;
+            fp.scale.y = kRobotWidthM;
+            fp.scale.z = kRobotHeightM;
+            fp.color.r = 0.15f;
+            fp.color.g = 0.55f;
+            fp.color.b = 0.95f;
+            fp.color.a = 0.72f;
+            viz_footprint_pub_->publish(fp);
+        }
+
+        // 2) 避障：实时膨胀代价图（节流 4 Hz / 变化立即补发）与动态障碍红圈。
+        if (diesel_navigation_.has_map() &&
+            (costmap_viz_dirty_ || last_costmap_viz_ms_ == 0 ||
+             now_ms - last_costmap_viz_ms_ >= kCostmapVizPeriodMs)) {
+            const auto &qmap = diesel_navigation_.query_map();
+            nav_msgs::msg::OccupancyGrid grid;
+            grid.header.stamp = ros_now;
+            grid.header.frame_id = "map";
+            grid.info.resolution = static_cast<float>(qmap.resolution());
+            grid.info.width = static_cast<std::uint32_t>(qmap.width());
+            grid.info.height = static_cast<std::uint32_t>(qmap.height());
+            grid.info.origin.position.x = qmap.origin().x;
+            grid.info.origin.position.y = qmap.origin().y;
+            grid.info.origin.orientation.w = 1.0;
+            grid.data.resize(static_cast<std::size_t>(qmap.width()) *
+                             static_cast<std::size_t>(qmap.height()));
+            for (int y = 0; y < qmap.height(); ++y) {
+                for (int x = 0; x < qmap.width(); ++x) {
+                    const std::uint8_t c = qmap.cost_at(x, y);
+                    std::int8_t occ = 0;
+                    if (c == diesel::nav::kCostUnknown) {
+                        occ = -1;
+                    } else if (c >= diesel::nav::kCostReserved) {
+                        occ = 100;
+                    } else if (c > diesel::nav::kCostFree) {
+                        occ = static_cast<std::int8_t>(
+                            1 + (static_cast<int>(c - 2) * 98) / 250);
+                    }
+                    grid.data[static_cast<std::size_t>(y) *
+                                  static_cast<std::size_t>(qmap.width()) +
+                              static_cast<std::size_t>(x)] = occ;
+                }
+            }
+            viz_costmap_pub_->publish(grid);
+            costmap_viz_dirty_ = false;
+            last_costmap_viz_ms_ = now_ms;
+        }
+
+        {
+            visualization_msgs::msg::MarkerArray obs_arr;
+            visualization_msgs::msg::Marker clear_all;
+            clear_all.header.stamp = ros_now;
+            clear_all.header.frame_id = "map";
+            clear_all.ns = "dynamic_obstacles";
+            clear_all.action = visualization_msgs::msg::Marker::DELETEALL;
+            obs_arr.markers.push_back(clear_all);
+            int id = 1;
+            for (const auto &obs : diesel_navigation_.dynamic_obstacles()) {
+                visualization_msgs::msg::Marker cyl;
+                cyl.header.stamp = ros_now;
+                cyl.header.frame_id = "map";
+                cyl.ns = "dynamic_obstacles";
+                cyl.id = id++;
+                cyl.type = visualization_msgs::msg::Marker::CYLINDER;
+                cyl.action = visualization_msgs::msg::Marker::ADD;
+                cyl.pose.position.x = obs.center.x;
+                cyl.pose.position.y = obs.center.y;
+                cyl.pose.position.z = 0.25;
+                cyl.pose.orientation.w = 1.0;
+                cyl.scale.x = obs.radius * 2.0;
+                cyl.scale.y = obs.radius * 2.0;
+                cyl.scale.z = 0.50;
+                cyl.color.r = 0.95f;
+                cyl.color.g = 0.15f;
+                cyl.color.b = 0.15f;
+                cyl.color.a = 0.65f;
+                obs_arr.markers.push_back(cyl);
+            }
+            viz_obstacles_pub_->publish(obs_arr);
+        }
+
+        // 3) 路径规划：当前规划路径（Path）与航点/标志物标牌（MarkerArray）。
+        {
+            nav_msgs::msg::Path path_msg;
+            path_msg.header.stamp = ros_now;
+            path_msg.header.frame_id = "map";
+            const auto &active_p = diesel_navigation_.active_path();
+            path_msg.poses.reserve(active_p.size());
+            for (const auto &pt : active_p) {
+                geometry_msgs::msg::PoseStamped ps;
+                ps.header = path_msg.header;
+                ps.pose.position.x = pt.x;
+                ps.pose.position.y = pt.y;
+                ps.pose.position.z = 0.06;
+                ps.pose.orientation.z = std::sin(pt.yaw * 0.5);
+                ps.pose.orientation.w = std::cos(pt.yaw * 0.5);
+                path_msg.poses.push_back(ps);
+            }
+            viz_planned_path_pub_->publish(path_msg);
+        }
+
+        {
+            visualization_msgs::msg::MarkerArray wp_arr;
+            visualization_msgs::msg::Marker clear_wp;
+            clear_wp.header.stamp = ros_now;
+            clear_wp.header.frame_id = "map";
+            clear_wp.ns = "waypoints";
+            clear_wp.action = visualization_msgs::msg::Marker::DELETEALL;
+            wp_arr.markers.push_back(clear_wp);
+
+            const auto &wps = assessment_waypoints_;
+            int mid = 1;
+            for (std::size_t i = 0; i < wps.size(); ++i) {
+                visualization_msgs::msg::Marker sphere;
+                sphere.header.stamp = ros_now;
+                sphere.header.frame_id = "map";
+                sphere.ns = "waypoints";
+                sphere.id = mid++;
+                sphere.type = visualization_msgs::msg::Marker::SPHERE;
+                sphere.action = visualization_msgs::msg::Marker::ADD;
+                sphere.pose.position.x = wps[i].x;
+                sphere.pose.position.y = wps[i].y;
+                sphere.pose.position.z = 0.12;
+                sphere.pose.orientation.w = 1.0;
+                const bool passed = i < current_wp_idx;
+                const bool active = i == current_wp_idx;
+                sphere.scale.x = active ? 0.28 : 0.20;
+                sphere.scale.y = active ? 0.28 : 0.20;
+                sphere.scale.z = active ? 0.28 : 0.20;
+                if (passed) {
+                    sphere.color.r = 0.15f;
+                    sphere.color.g = 0.85f;
+                    sphere.color.b = 0.25f;
+                } else if (active) {
+                    sphere.color.r = 1.00f;
+                    sphere.color.g = 0.82f;
+                    sphere.color.b = 0.05f;
+                } else {
+                    sphere.color.r = 0.65f;
+                    sphere.color.g = 0.68f;
+                    sphere.color.b = 0.72f;
+                }
+                sphere.color.a = 0.90f;
+                wp_arr.markers.push_back(sphere);
+
+                visualization_msgs::msg::Marker txt;
+                txt.header = sphere.header;
+                txt.ns = "waypoints";
+                txt.id = mid++;
+                txt.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+                txt.action = visualization_msgs::msg::Marker::ADD;
+                txt.pose.position.x = wps[i].x;
+                txt.pose.position.y = wps[i].y;
+                txt.pose.position.z = 0.42;
+                txt.pose.orientation.w = 1.0;
+                txt.scale.z = 0.22;
+                txt.color.r = 1.0f;
+                txt.color.g = 1.0f;
+                txt.color.b = 1.0f;
+                txt.color.a = 0.95f;
+                txt.text = (i + 1 == wps.size())
+                               ? "FINISH"
+                               : ("W" + std::to_string(i + 1));
+                wp_arr.markers.push_back(txt);
+            }
+            for (std::size_t k = 0; k < assessment_cones_.size(); ++k) {
+                const auto &cone = assessment_cones_[k];
+                visualization_msgs::msg::Marker pylon;
+                pylon.header.stamp = ros_now;
+                pylon.header.frame_id = "map";
+                pylon.ns = "waypoints";
+                pylon.id = mid++;
+                pylon.type = visualization_msgs::msg::Marker::CYLINDER;
+                pylon.action = visualization_msgs::msg::Marker::ADD;
+                pylon.pose.position.x = cone.x;
+                pylon.pose.position.y = cone.y;
+                pylon.pose.position.z = 0.30;
+                pylon.pose.orientation.w = 1.0;
+                pylon.scale.x = cone.radius * 2.0;
+                pylon.scale.y = cone.radius * 2.0;
+                pylon.scale.z = 0.60;
+                pylon.color.r = 1.00f;
+                pylon.color.g = 0.42f;
+                pylon.color.b = 0.05f;
+                pylon.color.a = 0.95f;
+                wp_arr.markers.push_back(pylon);
+            }
+            viz_waypoints_pub_->publish(wp_arr);
+        }
+
+        // 4) 自主移动：实时速度矢量箭头（map 坐标系）与状态 HUD 文本看板。
+        {
+            const double speed = std::hypot(map_vel.vx, map_vel.vy);
+            visualization_msgs::msg::Marker arrow;
+            arrow.header.stamp = ros_now;
+            arrow.header.frame_id = "map";
+            arrow.ns = "cmd_vel_arrow";
+            arrow.id = 0;
+            arrow.type = visualization_msgs::msg::Marker::ARROW;
+            if (pose_ok && speed > 0.02) {
+                arrow.action = visualization_msgs::msg::Marker::ADD;
+                geometry_msgs::msg::Point p0;
+                p0.x = pose.x;
+                p0.y = pose.y;
+                p0.z = 0.30;
+                geometry_msgs::msg::Point p1;
+                p1.x = pose.x + map_vel.vx * 0.55;
+                p1.y = pose.y + map_vel.vy * 0.55;
+                p1.z = 0.30;
+                arrow.points = {p0, p1};
+                arrow.scale.x = 0.07;
+                arrow.scale.y = 0.14;
+                arrow.scale.z = 0.18;
+                arrow.color.r = 0.10f;
+                arrow.color.g = 0.95f;
+                arrow.color.b = 0.35f;
+                arrow.color.a = 0.95f;
+            } else {
+                arrow.action = visualization_msgs::msg::Marker::DELETE;
+            }
+            viz_vel_arrow_pub_->publish(arrow);
+
+            visualization_msgs::msg::Marker hud;
+            hud.header.stamp = ros_now;
+            hud.header.frame_id = "map";
+            hud.ns = "hud_text";
+            hud.id = 0;
+            hud.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+            hud.action = visualization_msgs::msg::Marker::ADD;
+            hud.pose.position.x = pose_ok ? pose.x : 6.0;
+            hud.pose.position.y = pose_ok ? pose.y + 0.55 : 4.0;
+            hud.pose.position.z = 0.90;
+            hud.pose.orientation.w = 1.0;
+            hud.scale.z = 0.24;
+            hud.color.r = external_estop_ ? 1.0f : 0.95f;
+            hud.color.g = external_estop_ ? 0.25f : 0.98f;
+            hud.color.b = external_estop_ ? 0.25f : 1.0f;
+            hud.color.a = 0.95f;
+            char buf[256];
+            std::snprintf(
+                buf, sizeof(buf),
+                "[%s] %s | WP %zu/%zu | t=%.2fs | v=%.2fm/s | %s | obs=%zu%s",
+                assessment_mode_ ? "ASSESS" : "MATCH", phase.c_str(),
+                current_wp_idx, assessment_waypoints_.size(),
+                assessment_elapsed_s_, speed,
+                pose_ok ? loc_health_label_.c_str() : "POSE_STALE",
+                diesel_navigation_.dynamic_obstacles().size(),
+                external_estop_ ? " | ESTOP" : "");
+            hud.text = buf;
+            if (phase == "Failed") {
+                hud.text += " (" + reason + ")";
+            }
+            viz_hud_pub_->publish(hud);
+        }
+    }
+#endif
+
     void step()
     {
         const auto now_ms = steady_ms();
         const auto ros_now = get_clock()->now();
-        auto age_ms = [&ros_now](const builtin_interfaces::msg::Time &stamp) {
-            if (stamp.sec < 0 || stamp.nanosec >= 1000000000u ||
-                (stamp.sec == 0 && stamp.nanosec == 0)) {
-                return -1.0;
+#ifdef DIESEL_HAS_NAV_ENGINE
+        if (use_diesel_) {
+            expire_dynamic_obstacles(now_ms);
+            if (assessment_mode_) {
+                step_assessment(now_ms, ros_now);
+                return;
             }
-            return static_cast<double>(
-                       (ros_now - rclcpp::Time(stamp, ros_now.get_clock_type()))
-                           .nanoseconds()) /
-                   1e6;
+        }
+#endif
+
+        auto age_ms = [this, &ros_now](const builtin_interfaces::msg::Time &s) {
+            return stamp_age_ms(s, ros_now);
         };
         auto to_mono = [now_ms](double age) -> std::uint64_t {
             if (!std::isfinite(age) || age <= 0.0) {
@@ -685,7 +1571,7 @@ class DecisionNode : public rclcpp::Node {
         }
 
         // 本机定位位姿：优先消费 PrototypeWorld 显式位姿，否则回落 diesel
-        // odom。
+        // 定位/odom。
         const double pose_age = age_ms(latest_.pose_stamp);
         if (latest_.pose_valid && std::isfinite(latest_.pose_x) &&
             std::isfinite(latest_.pose_y) && std::isfinite(latest_.pose_yaw) &&
@@ -709,7 +1595,7 @@ class DecisionNode : public rclcpp::Node {
 
         world.enemy_visible = latest_.enemy_visible;
         world.enemy_confirmed = latest_.enemy_confirmed;
-        world.emergency_stop = latest_.emergency_stop;
+        world.emergency_stop = latest_.emergency_stop || external_estop_;
         world.target_robot_id = latest_.target_robot_id;
         const double target_age = age_ms(latest_.target_stamp);
         if (latest_.target_valid && target_age >= 0.0 &&
@@ -738,7 +1624,11 @@ class DecisionNode : public rclcpp::Node {
             tunnel_bypass_default_ || recovery_.should_bypass_tunnel();
 #ifdef DIESEL_HAS_NAV_ENGINE
         if (use_diesel_) {
+            const bool prev_tunnel = diesel_navigation_.tunnel_enabled();
             diesel_navigation_.set_tunnel_enabled(!state_.tunnel_bypass_active);
+            if (prev_tunnel != diesel_navigation_.tunnel_enabled()) {
+                costmap_viz_dirty_ = true;
+            }
         }
 #endif
 
@@ -749,11 +1639,13 @@ class DecisionNode : public rclcpp::Node {
 #ifdef DIESEL_HAS_NAV_ENGINE
         if (use_diesel_) {
             const auto velocity = diesel_navigation_.command();
-            geometry_msgs::msg::Twist command;
-            command.linear.x = velocity.vx;
-            command.linear.y = velocity.vy;
-            command.angular.z = velocity.omega;
-            velocity_pub_->publish(command);
+            publish_cmd_vel(velocity, now_ms);
+            if (viz_enabled_) {
+                publish_visualization(now_ms, ros_now, velocity,
+                                      phase_text(execution.phase),
+                                      decision_reason_name(dispatch.reason),
+                                      execution.patrol_index);
+            }
         }
 #endif
         recovery_.observe(execution, now_ms);
@@ -803,9 +1695,46 @@ class DecisionNode : public rclcpp::Node {
     bool use_diesel_ = false;
     std::optional<NavigationGoal> odom_pose_;
     std::uint64_t odom_pose_ms_ = 0;
+    bool loc_state_seen_ = false;
+    std::uint64_t loc_state_rx_ms_ = 0;
+    std::string loc_health_label_ = "POSE_WAIT";
+    bool has_dyn_obs_stamp_ = false;
+    std::int64_t last_dyn_obs_stamp_ns_ = 0;
+    std::uint64_t dynamic_obstacles_rx_ms_ = 0;
+    bool costmap_viz_dirty_ = false;
+    std::uint64_t last_costmap_viz_ms_ = 0;
+    nav_msgs::msg::Path trail_msg_;
+    bool assessment_finished_ = false;
+    bool assessment_timer_started_ = false;
+    std::uint64_t assessment_run_start_ms_ = 0;
+    std::uint64_t assessment_last_fail_ms_ = 0;
+    double assessment_elapsed_s_ = 0.0;
+    std::size_t assessment_resume_index_ = 0;
+    std::size_t assessment_resume_offset_ = 0;
+    std::size_t assessment_discrete_index_ = 0;
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr velocity_pub_;
     rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+#ifdef DIESEL_HAS_LOCALIZATION_MSGS
+    rclcpp::Subscription<diesel_localization_ros::msg::LocalizationState>::
+        SharedPtr loc_state_sub_;
+    rclcpp::Subscription<diesel_localization_ros::msg::DynamicObstacleArray>::
+        SharedPtr loc_obstacles_sub_;
+#endif
+    rclcpp::Subscription<geometry_msgs::msg::PoseArray>::SharedPtr
+        sim_obstacles_sub_;
+    rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr viz_trail_pub_;
+    rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr viz_planned_path_pub_;
+    rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr viz_costmap_pub_;
+    rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+        viz_obstacles_pub_;
+    rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+        viz_waypoints_pub_;
+    rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr
+        viz_footprint_pub_;
+    rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr
+        viz_vel_arrow_pub_;
+    rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr viz_hud_pub_;
 #endif
     std::unique_ptr<SkillExecutor> executor_;
     StateEstimator estimator_;
@@ -814,12 +1743,28 @@ class DecisionNode : public rclcpp::Node {
     FailureRecovery recovery_;
     DecisionTraceLogger trace_logger_;
     bool tunnel_bypass_default_ = false;
+    bool assessment_mode_ = false;
+    bool assessment_loop_ = false;
+    bool assessment_continuous_ = true;
+    double assessment_pass_radius_m_ = 0.45;
+    double assessment_goal_tol_m_ = 0.18;
+    double assessment_window_len_m_ = 4.5;
+    std::vector<NavigationGoal> assessment_waypoints_;
+    std::vector<ConeMarkerSpec> assessment_cones_;
+    std::string cmd_vel_frame_ = "base_footprint";
+    std::string pose_source_ = "auto";
+    std::uint64_t dynamic_obstacle_ttl_ms_ = 500;
+    double dynamic_obstacle_padding_m_ = 0.05;
+    double dynamic_obstacle_min_conf_ = 0.30;
+    bool viz_enabled_ = true;
+    bool external_estop_ = false;
     RobotLifeState prev_life_state_ = RobotLifeState::Unknown;
     PrototypeWorldMsg latest_;
     bool received_ = false;
     std::uint64_t received_ms_ = 0;
     rclcpp::Publisher<PrototypeDecisionMsg>::SharedPtr publisher_;
     rclcpp::Subscription<PrototypeWorldMsg>::SharedPtr subscriber_;
+    rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr estop_sub_;
     rclcpp::TimerBase::SharedPtr timer_;
 };
 

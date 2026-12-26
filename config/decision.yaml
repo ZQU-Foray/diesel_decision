@@ -58,3 +58,19 @@ diesel_decision_node:
     tunnel_bypass_default: false
     # 结构化 JSONL 决策黑匣子路径（留空默认关闭，开启后每周期写一行便于离线回放）。
     trace_log_path: ""
+    # M3.6 完整形态考核与可视化参数（默认关闭 assessment_mode，保持比赛状态机向后兼容）。
+    assessment_mode: false
+    assessment_loop: false
+    assessment_continuous: true
+    assessment_waypoint_pass_radius_m: 0.45
+    assessment_goal_tolerance_m: 0.18
+    assessment_window_length_m: 4.5
+    # cmd_vel 输出坐标系：base_footprint（按 -yaw 旋至 REP-103 车体系，推荐实车）或 map（透传世界系）。
+    cmd_vel_frame: base_footprint
+    # 位姿输入源：auto（优先 localization/state，无定位包时兼容 odom）/ odom / localization_state。
+    pose_source: auto
+    # 动态障碍超时清空 TTL（毫秒，对齐 diesel_interfaces#20 的 500 ms 共识）。
+    dynamic_obstacle_ttl_ms: 500
+    dynamic_obstacle_padding_m: 0.05
+    dynamic_obstacle_min_confidence: 0.30
+    viz_enabled: true
