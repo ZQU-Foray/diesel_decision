@@ -2,6 +2,22 @@
 
 ## Decision
 
+Date: 2026-12-26
+
+Context: 面向 2027.1.6 15:00 完整形态考核（必做 1：6 m × 1 m 全自动全速单趟绕 4 桩计用时；选做 3：比赛场地自主移动/定位/避障/路径规划 + 同步可视化；开源审查），用户拍板采用方案 A（由 `diesel_decision_node` 内嵌 `diesel::nav` 直接完成多航点闭环与 RViz2 可视化，不阻塞等待独立 `NavigateToGoal.action` 与 `diesel_navigation` 未合 PR）。同时源码审计发现两项实车关键隐患：(1) `diesel::nav::PursuitController` 输出的 `(vx, vy)` 处于 `map` 坐标系，直接发往 REP-103 车体系底盘会在非零偏航角下跑偏撞桩；(2) 若用单点 `NavEngine::set_goal` 逐个切换绕桩航点，每个中间点都会触发 `approach_scaling_dist` 减速与 `controller_.reset()` 归零停顿，且全局最近点搜索在 1 m 间距 S 弯/往返路径上存在跨腿跳点风险。
+
+Decision: 在 `feat/rmul2027-onboard-prep` 分支以向后兼容方式落地 M3.6 考核突击包：
+1. **连续多航点路径拼接 + 单调前向滑窗跟踪（`DieselNavigationBackend`）**：不修改 `diesel_navigation` 源码，直接复用 `AstarPlanner`、`PursuitController` 与同源 `query_map_` 膨胀代价图逐段拼接完整 S 弯/场地路径，以单调递增弧长滑窗（默认 `4.5 m`）驱动追踪——中途航点零停顿、数学杜绝跨腿跳桩，仅弯道曲率降速与最终终点平滑停机；动态障碍侵入前方走廊时自动触发重规划且不消耗停滞失败预算；新增 `invalidate_pose()` 与 `query_map()` 只读导出；
+2. **底盘速度坐标系可配置与强健康安全门（`decision_node.cpp`）**：新增 `cmd_vel_frame`（默认 `"base_footprint"` 按 `-pose.yaw` 旋转，可选 `"map"` 透传）；新增 `assessment_mode`（默认 `false`）免裁判直启模式与 `/decision/emergency_stop` 锁存急停；CMake 可选探测 `diesel_localization_ros`（零破坏独立 CI 构建），就绪时强校验 `LocalizationState.pose_valid` 与 `state != LOST/INITIALIZING` 并消费 `DynamicObstacleArray`（`500 ms` TTL + 空数组即清），无定位包时同时兼容 `/odom` 与 `/decision/dynamic_obstacles_circles`；
+3. **RViz2 四要素可视化与离线仿真演示台**：内置发布 `/decision/viz/{robot_trail,robot_footprint,inflated_costmap,dynamic_obstacles,planned_path,waypoints,cmd_vel_arrow,hud_text}`，配齐 `sentry_nav_assessment.rviz`、`assessment_slalom.yaml`、`assessment_field_demo.yaml`、`assessment.launch.py`、`scripts/assessment_sim_harness.py` 与 `test/smoke_assessment_ros_runtime.py`；
+4. **开源审查清雷**：补齐仓根标准 Apache-2.0 `LICENSE` 与 `README.md` 第三方依赖许可表。
+
+Breaking Changes: 无破坏性 API 或消息变更；所有新增 ROS 参数均提供向后兼容默认值（`assessment_mode=false`、`cmd_vel_frame="base_footprint"` 在 `yaw=0` 与原行为一致）。
+
+Validation: 需求冻结与 `LICENSE` 先行提交；全部代码单元测试、Ubuntu 22.04.5 + ROS 2 Humble（`ubuntu22-vm`）Release 全量编译、CTest、绕桩/可视化 ROS 冒烟与格式化/命名门禁实测结果将于落地后补录。
+
+## Decision
+
 Date: 2026-12-20
 
 Context: 起草 `diesel_interfaces#20` `AutonomyIntent.msg` 时复核发现：2027 RMUL 3V3 常规裁判串口（`0x0003`）仅下发己方血量、控制度与总伤害差，视觉 `VisionTarget` 也不提供敌方血量；仓内既有枚举 `AimPolicy::PreferLowHp`（值 `4`）实际充当的是常规交战兜底项，继续沿用“低血量”命名会向视觉侧提出无法实现的契约语义。

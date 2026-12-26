@@ -6,6 +6,35 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 
 决定「做什么」，但只输出**意图**——安全包络由技能层与安全门强制。
 
+## M3.6：2027.1.6 完整形态考核包（全自动绕桩、四要素可视化与开源合规，2026-12-26 冻结）
+
+面向 2027.1.6 15:00 完整形态考核（方案 A：由 `diesel_decision_node` 内嵌 `diesel::nav` 核心直接完成多航点全自动导航闭环与 RViz2 四要素可视化，不阻塞等待独立 `NavigateToGoal.action`），在**100% 保持 M1–M3.5 比赛模式与全部既有单测/冒烟向后兼容**的前提下，冻结以下需求：
+
+1. **连续多航点路径拼接与单调滑窗跟踪（支撑必做项 1：6 m × 1 m 全自动全速绕桩与选做项 3：比赛场地自主演示）**：
+   - 考核必做项 1 几何口径：共 6 个位置（起始位置 + 4 个转弯标志物 + 终点位置），按**横向 6 m、纵向 1 m**交替排布；机器人全自动、全速（底盘功率不限）沿 S 型轨迹绕过全部 4 个标志物且不碰桩，抵达终点自动停机，以起→终用时计分；
+   - `DieselNavigationBackend` 新增连续多航点接口（`start_route` / `poll_route` / `cancel_route` / `route_state` / `active_path` / `invalidate_pose` / 只读 `query_map()` 导出）：
+     - 在与 `NavEngine` 同源的车体半径膨胀代价图（含实时动态障碍与隧道开关）上逐段执行 `AstarPlanner` 拼接连续无碰撞全局路径；
+     - 采用**前向单调弧长滑窗**（默认 `4.5 m`）驱动 `PursuitController` + `guard_` 碰撞预判：彻底消除逐航点启停掉速与 S 弯/往返路径跨腿跳点，直道全速、弯道自动曲率降速、仅在最终终点平滑停机；
+     - 支持单趟到终点自动停机（`loop = false`，必做绕桩）与多圈循环巡航（`loop = true`，选做场地展示）；实时记录起→终计时、行驶里程与重规划次数；
+     - 动态障碍落入前方规划走廊时自动触发增量重规划（与停滞失败预算分离，避免连续动态避障误触发预算耗尽）；失定位（`invalidate_pose()` / 超时）、非法地图或取消立即归零速度。
+2. **`diesel_decision_node` 免裁判考核模式、定位/动态障碍接入与 `/cmd_vel` 坐标系对齐**：
+   - 新增免裁判直启开关 `assessment_mode`（默认 `false`，保持既有比赛状态机与冒烟行为零变化），配套参数 `assessment_waypoints`、`assessment_loop`、`assessment_continuous`、`assessment_waypoint_pass_radius_m`、`assessment_goal_tolerance_m`、`assessment_cone_markers`、`dynamic_obstacle_ttl_ms`（默认 `500 ms`）与 `viz_enabled`（默认 `true`）；
+   - **底盘速度坐标系对齐（实车排雷）**：`NavEngine` / `PursuitController` 输出的 `(vx, vy)` 位于 `map` 坐标系；新增参数 `cmd_vel_frame`（默认 `"base_footprint"`，可选 `"map"`），当设为 `"base_footprint"` 时按 `-pose.yaw` 旋转至 REP-103 车体系再发布 `/cmd_vel`，防止车头非零偏航时跑偏撞桩；
+   - **可选 `diesel_localization_ros` 强健康接线 + 标准 ROS 回落**：
+     - CMake 探测到 `diesel_localization_ros` 时自动启用 `localization/state`（仅在 `pose_valid == true` 且非 `INITIALIZING`/`LOST` 且新鲜有限时放行，失定位立即 `invalidate_pose()` 停机）与 `localization/dynamic_obstacles`（保守外接圆半径 + `500 ms` TTL + 空数组即清）；
+     - 新增通用 `/decision/dynamic_obstacles_circles`（`geometry_msgs/PoseArray`，`x/y` 圆心、`z` 半径）与 `/decision/emergency_stop`（`std_msgs/Bool`，`transient_local` 锁存急停，任一模式下置 `true` 立即归零 `/cmd_vel`），确保脱离实车定位包也可在 Ubuntu VM 完整验收避障与急停。
+3. **RViz2 导航四要素同步可视化（支撑选做项 3：移动、定位、避障、路径规划）**：
+   - `backend:=diesel` 且 `viz_enabled:=true` 时发布全套标准可视化话题，并配齐 `config/rviz/sentry_nav_assessment.rviz`：
+     - **定位**：`/decision/viz/robot_trail`（`nav_msgs/Path` 实走轨迹）、`/decision/viz/robot_footprint`（`visualization_msgs/Marker` 593×593×243 mm 实车外框）；
+     - **避障**：`/map` 静态图 + `/decision/viz/inflated_costmap`（`nav_msgs/OccupancyGrid` 实时膨胀代价图）+ `/decision/viz/dynamic_obstacles`（`MarkerArray` 实时动态障碍红圈）；
+     - **路径规划**：`/decision/viz/planned_path`（`nav_msgs/Path` 实时规划路线）+ `/decision/viz/waypoints`（`MarkerArray` 航点色码标牌：已通过绿 / 当前黄 / 未到灰，及可选考核转弯标志物橙柱）；
+     - **自主移动**：`/decision/viz/cmd_vel_arrow`（`Marker` 实时速度矢量箭头）+ `/decision/viz/hud_text`（`Marker` 状态/进度/计时/速度/定位健康看板）。
+4. **考核战术包、启动文件与离线仿真录屏演练台**：
+   - 新增 `config/profiles/assessment_slalom.yaml`（官方 6 m × 1 m 4 桩 S 型 13 航点单趟全速配置）与 `config/profiles/assessment_field_demo.yaml`（RMUL 2027 比赛场地循环避障展示配置）；
+   - 新增 `launch/assessment.launch.py`、纯 ROS 2 离线仿真台 `scripts/assessment_sim_harness.py`（支持 `--scenario slalom|field`、全向运动学积分、TF 广播与动态障碍注入，供 RViz2 无真车直出录屏）及隔离域端到端冒烟 `test/smoke_assessment_ros_runtime.py`。
+5. **开源审查合规**：
+   - 补齐仓根标准 Apache-2.0 `LICENSE`（与 `package.xml` 一致），并在下文登记第三方开源依赖与许可证边界。
+
 ## M3.5：跨进程局部代价查询与结构化视觉语义预置（2026-12-19 冻结）
 
 在 M3-A（真实 STEP 地图 4 场景全链路与 ROS 2 Humble 统一）基础上，面向 `diesel_interfaces#20`（D01–D22）与
@@ -712,7 +741,18 @@ colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
 | 类型 | 依赖 |
 |---|---|
 | **自研仓** | X2、L1、L2、L3、L4、L5、X5 |
-| **第三方** | BehaviorTree.CPP · （红队 RL，仿真侧）PyTorch / Gymnasium |
+| **第三方** | BehaviorTree.CPP · ROS 2 Humble（`rclcpp`、`std_msgs`、`geometry_msgs`、`nav_msgs`、`visualization_msgs`） · （红队 RL，仿真侧）PyTorch / Gymnasium |
+
+## 开源许可证与第三方依赖说明
+
+本仓全部自研源码、行为树、配置、脚本与文档采用 **Apache-2.0** 许可证发布，完整正文见根目录 [LICENSE](LICENSE)。本仓不包含未声明来源的第三方闭源或复制代码，外部直接依赖如下：
+
+| 依赖组件 | 许可协议 | 用途 |
+|---|---|---|
+| BehaviorTree.CPP 4（`ros-humble-behaviortree-cpp`） | MIT | L5-b 单主树 `sentry_main.xml` 技能调度与 Groot2 调试 |
+| ROS 2 Humble 核心及标准消息包（`rclcpp`、`ament_cmake`、`rosidl`、`std_msgs`、`geometry_msgs`、`nav_msgs`、`visualization_msgs`） | Apache-2.0 | 节点运行层、消息生成与 RViz2 四要素可视化 |
+| ZQU-Foray 组织自研依赖（`diesel_navigation`、`diesel_localization`、`diesel_interfaces` 等） | Apache-2.0 | 可选进程内导航核心与 L3 定位健康/动态障碍接口 |
+| Python 标准库（`scripts/analyze_trace.py`） | PSF License | 离线黑匣子 JSONL 中文复盘（零外部 PyPI 依赖） |
 
 ## 接口
 

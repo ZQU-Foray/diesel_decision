@@ -10,6 +10,7 @@
 ├── execution_plan.md        哨兵系统跨仓集成、阶段验收与模型评估总计划
 ├── decision.md              关键工程决策日志
 ├── tree.md                  本文件
+├── LICENSE                  Apache-2.0 开源许可证正文
 ├── CODEOWNERS               Review 自动分派
 ├── .diesel-layer            所属层与依赖边界（CI 校验）
 ├── .gitignore
