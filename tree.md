@@ -20,14 +20,15 @@
 ├── msg/                     本仓局部消息，含原型比赛阶段、生命状态与 2027 裁判分通道观测
 ├── config/
 │   ├── decision.yaml        基础运行参数、考核开关默认值与红方标准地图点位
-│   ├── profiles/            赛场与考核战术包（balanced / aggressive / no_tunnel / assessment_slalom / assessment_field_demo）
+│   ├── profiles/            赛场与考核战术包（balanced / aggressive / no_tunnel / assessment_slalom / assessment_field_demo / assessment_tunnel）
 │   └── rviz/                RViz2 四要素考核可视化预设（sentry_nav_assessment.rviz）
 ├── launch/
 │   ├── decision.launch.py   ROS 决策装配，支持 profile 战术包与可选模拟状态输入
-│   └── assessment.launch.py 2027.1.6 完整形态考核一键启动（绕桩/场地演示 + 离线仿真 + RViz2）
+│   └── assessment.launch.py 2027.1.6 完整形态考核一键启动（绕桩/场地演示/隧道往返 + 离线仿真 + RViz2）
 ├── scripts/
 │   ├── mock_world.py        循环演示当前意图的 ROS 状态发布器（diesel_mock_world）
-│   ├── assessment_sim_harness.py 脱离真车的绕桩/场地 50 Hz 运动学与 TF/动态障碍离线演练台（diesel_assessment_sim）
+│   ├── assessment_sim_harness.py 脱离真车的绕桩/场地/隧道 50 Hz 运动学与 TF/动态障碍离线演练台（diesel_assessment_sim）
+│   ├── generate_slalom_profile.py 现场标定 6 m x 1 m 绕桩 YAML 生成器（diesel_generate_slalom）
 │   └── analyze_trace.py     纯 Python 标准库 JSONL 黑匣子中文复盘脚本
 ├── include/diesel/decision/
 │   ├── types.hpp            内部快照、2027 裁判分通道与结构化视觉语义、4 通道意图、mask、原因与参数
@@ -85,6 +86,7 @@
 │   ├── smoke_assessment_ros_runtime.py 隔离 ROS 域 6 m x 1 m 绕桩、急停、动态避障与 8 路 RViz2 可视化冒烟
 │   ├── smoke_diesel_ros_runtime.py 隔离 ROS 域的导航速度与急停闭环冒烟
 │   ├── smoke_ros_runtime.py Ubuntu 安装环境中的 ROS 消息链路冒烟
+│   ├── test_generate_slalom_profile.py 现场绕桩标定 YAML 生成器纯 Python pytest 单测
 │   └── test_analyze_trace.py 黑匣子中文复盘脚本纯 Python pytest 单测
 └── .github/
     └── workflows/

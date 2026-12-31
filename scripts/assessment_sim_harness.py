@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """2027.1.6 完整形态考核离线 ROS 2 仿真演练台（零真车硬件直出 RViz2 四要素录屏）。
 
-支持两种场景：
+支持三种场景：
 - slalom：官方必做项 1（6 m x 1 m 四桩全自动绕桩），生成 12 m x 8 m 静态地图、
   4 个半径 0.15 m 转弯标志物及可选中途动态障碍；
 - field：官方选做项 3（RMUL 2027 比赛场地综合展示），加载 diesel_navigation 官方
-  rmul_2027.pgm 地图并投放周期移动动态障碍。
+  rmul_2027.pgm 地图并投放周期移动动态障碍；
+- tunnel：官方选做项 5（250 mm 隧道连续往返 3 次），加载 rmul_2027.pgm 并从红方隧道
+  西入口 (2.40, 7.46) 出发。
 
 节点订阅 /cmd_vel 做 50 Hz 全向运动学积分，发布 /map、/odom、map->odom->base_footprint TF
 及 /decision/dynamic_obstacles_circles，配合 rviz2 -d config/rviz/sentry_nav_assessment.rviz
@@ -40,9 +42,10 @@ SLALOM_CONE_RADIUS_M = 0.15
 SLALOM_SAFE_CLEARANCE_M = 0.45
 
 
-def find_nav_root() -> Path:
+def find_nav_root(explicit_nav_dir: str = "") -> Path:
     env_nav = os.environ.get("DIESEL_NAV_SOURCE_DIR")
     candidates = [
+        Path(explicit_nav_dir) if explicit_nav_dir else None,
         Path(env_nav) if env_nav else None,
         Path(__file__).resolve().parents[2] / "diesel_navigation",
         Path.cwd() / "diesel_navigation",
@@ -52,7 +55,7 @@ def find_nav_root() -> Path:
     found = next((p for p in candidates if p and p.is_dir()), None)
     if found is None:
         raise RuntimeError(
-            "未找到 diesel_navigation 目录，请通过环境变量 DIESEL_NAV_SOURCE_DIR 指定"
+            "未找到 diesel_navigation 目录，请通过 --nav-dir 或环境变量 DIESEL_NAV_SOURCE_DIR 指定"
         )
     return found
 
@@ -177,8 +180,13 @@ class AssessmentSimHarness(Node):
         if self._scenario == "slalom":
             self._grid = build_slalom_grid()
             self._x, self._y = SLALOM_START
+        elif self._scenario == "tunnel":
+            nav_root = find_nav_root(args.nav_dir)
+            self._grid = load_pgm_grid(nav_root / "maps/rmul_2027/rmul_2027.yaml")
+            # RMUL 2027 红方 820 mm x 250 mm 隧道西入口（实图净空 0.459 m）。
+            self._x, self._y = (2.40, 7.46)
         else:
-            nav_root = find_nav_root()
+            nav_root = find_nav_root(args.nav_dir)
             self._grid = load_pgm_grid(nav_root / "maps/rmul_2027/rmul_2027.yaml")
             self._x, self._y = (1.25, 6.75)
 
@@ -320,9 +328,14 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="2027.1.6 考核导航离线仿真演示台")
     parser.add_argument(
         "--scenario",
-        choices=["slalom", "field"],
+        choices=["slalom", "field", "tunnel"],
         default="slalom",
-        help="slalom: 6m x 1m 四桩绕桩；field: RMUL 2027 比赛场地避障演示",
+        help="slalom: 6m x 1m 四桩绕桩；field: RMUL 2027 比赛场地避障；tunnel: 250mm 隧道往返 3 次",
+    )
+    parser.add_argument(
+        "--nav-dir",
+        default="",
+        help="diesel_navigation 源码根目录（加载 field/tunnel 实图时优先使用）",
     )
     parser.add_argument(
         "--cmd-vel-frame",

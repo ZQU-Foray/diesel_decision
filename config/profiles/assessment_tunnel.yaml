@@ -1,0 +1,27 @@
+# 2027.1.6 完整形态考核包：选做项 5（250 mm 隧道连续往返穿过 3 次，+5 分）
+# 叠加在 config/decision.yaml 之上，复用 RMUL 2027 官方红方隧道（820 mm 宽 x 250 mm 高）。
+#
+# 工程要点：
+# 1. 采用 assessment_continuous=false 离散航点模式，避免 180° 往返路径在 4.5 m
+#    单调前向滑窗内产生自重叠与跳点，每到隧道口停稳再反向穿越。
+# 2. 车高 243 mm vs 隧道净高 250 mm（含交互卡地胶余量约 5 mm），默认保守限速
+#    1.0 m/s、加速度 2.5 m/s²，抑制加减速俯仰弹跳擦顶。
+# 3. 起点置于红方隧道西入口 (2.40, 7.46)，按 东->西->东 执行完整 3 趟穿越后自动停机。
+diesel_decision_node:
+  ros__parameters:
+    assessment_mode: true
+    assessment_loop: false
+    assessment_continuous: false
+    assessment_goal_tolerance_m: 0.22
+    assessment_max_linear_mps: 1.0
+    assessment_max_accel_mps2: 2.5
+    assessment_start_paused: false
+    cmd_vel_frame: base_footprint
+    pose_source: auto
+    tunnel_bypass_default: false
+    viz_enabled: true
+    assessment_waypoints: [
+      4.60, 7.46, 0.0,
+      2.40, 7.46, 0.0,
+      4.60, 7.46, 0.0
+    ]
