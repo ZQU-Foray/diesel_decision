@@ -8,8 +8,10 @@
 #include "diesel_decision/msg/prototype_world.hpp"
 #include <algorithm>
 #include <ament_index_cpp/get_package_share_directory.hpp>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <iostream>
 #include <limits>
@@ -17,6 +19,7 @@
 #include <std_msgs/msg/bool.hpp>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 #ifdef DIESEL_HAS_NAV_ENGINE
 #include "diesel/decision/diesel_navigation_backend.hpp"
@@ -1879,20 +1882,37 @@ class DecisionNode : public rclcpp::Node {
 
 } // 命名空间 diesel::decision
 
+namespace {
+
+std::atomic<bool> g_shutdown_requested{false};
+
+void handle_shutdown_signal(int) { g_shutdown_requested.store(true); }
+
+} // 匿名命名空间
+
 int main(int argc, char **argv)
 {
-    rclcpp::init(argc, argv);
+    g_shutdown_requested.store(false);
+    // 禁用 rclcpp 默认信号处理器，确保 SIGINT/SIGTERM 时 DDS 上下文仍有效，
+    // 能先将零速 Twist 刷出到底盘再销毁上下文。
+    rclcpp::InitOptions init_opts;
+    rclcpp::init(argc, argv, init_opts, rclcpp::SignalHandlerOptions::None);
+    std::signal(SIGINT, handle_shutdown_signal);
+    std::signal(SIGTERM, handle_shutdown_signal);
     try {
         auto node = std::make_shared<diesel::decision::DecisionNode>();
-        // 注册 SIGINT / 上下文关闭钩子，退出前主动补发零速防止底盘滑行。
-        rclcpp::on_shutdown(
-            [weak = std::weak_ptr<diesel::decision::DecisionNode>(node)] {
-                if (auto locked = weak.lock()) {
-                    locked->publish_zero_cmd_vel();
-                }
-            });
-        rclcpp::spin(node);
+        rclcpp::executors::SingleThreadedExecutor exec;
+        exec.add_node(node);
+        while (rclcpp::ok() && !g_shutdown_requested.load()) {
+            exec.spin_once(std::chrono::milliseconds(20));
+        }
+        // 连续补发两次零速并短暂等待 DDS 刷新，避免底盘在看门狗超时前滑行。
         node->publish_zero_cmd_vel();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        node->publish_zero_cmd_vel();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        exec.remove_node(node);
+        node.reset();
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         rclcpp::shutdown();
