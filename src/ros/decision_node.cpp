@@ -196,6 +196,14 @@ struct ConeMarkerSpec {
 /// 循环巡航。
 /// - `assessment_continuous` (`bool`, 默认 `true`): `true` 连续拼接 A* +
 /// 滑窗跟踪；`false` 逐点启停。
+/// - `assessment_start_paused` (`bool`, 默认 `false`): 置 `true`
+/// 时启动即锁存急停，待发布 `/decision/emergency_stop=false` 放行。
+/// - `assessment_max_linear_mps` (`double`, 默认 `0.0`): 线速度上限覆盖（`0`
+/// 沿用导航配置，范围 `[0.0, 6.0]` m/s）。
+/// - `assessment_max_accel_mps2` (`double`, 默认 `0.0`): 加速度上限覆盖（`0`
+/// 沿用导航配置，范围 `[0.0, 15.0]` m/s²）。
+/// - `assessment_frame_offset` (`double[3]`, 默认 `[0, 0, 0]`):
+/// 考核航点与桩位刚体偏移 `[dx_m, dy_m, dyaw_rad]`。
 /// - `cmd_vel_frame` (`string`, 默认 `"base_footprint"`): `/cmd_vel`
 /// 坐标系（`"base_footprint"` / `"map"`）。
 /// - `pose_source` (`string`, 默认 `"auto"`): 位姿源策略（`"auto"` / `"odom"` /
@@ -346,6 +354,14 @@ class DecisionNode : public rclcpp::Node {
             declare_parameter("assessment_goal_tolerance_m", 0.18);
         assessment_window_len_m_ =
             declare_parameter("assessment_window_length_m", 4.5);
+        assessment_start_paused_ =
+            declare_parameter("assessment_start_paused", false);
+        assessment_max_linear_mps_ =
+            declare_parameter("assessment_max_linear_mps", 0.0);
+        assessment_max_accel_mps2_ =
+            declare_parameter("assessment_max_accel_mps2", 0.0);
+        const auto frame_offset = declare_parameter<std::vector<double>>(
+            "assessment_frame_offset", {0.0, 0.0, 0.0});
         cmd_vel_frame_ =
             declare_parameter<std::string>("cmd_vel_frame", "base_footprint");
         pose_source_ = declare_parameter<std::string>("pose_source", "auto");
@@ -356,6 +372,7 @@ class DecisionNode : public rclcpp::Node {
             declare_parameter("dynamic_obstacle_min_confidence", 0.30);
         viz_enabled_ = declare_parameter("viz_enabled", true);
 
+        // 6.0 m/s 与 15.0 m/s² 为全向轮哨兵无功率限制下的物理安全参数上界。
         if ((cmd_vel_frame_ != "base_footprint" && cmd_vel_frame_ != "map") ||
             (pose_source_ != "auto" && pose_source_ != "odom" &&
              pose_source_ != "localization_state") ||
@@ -369,7 +386,16 @@ class DecisionNode : public rclcpp::Node {
             !std::isfinite(assessment_goal_tol_m_) ||
             assessment_goal_tol_m_ <= 0.0 ||
             !std::isfinite(assessment_window_len_m_) ||
-            assessment_window_len_m_ <= 0.5) {
+            assessment_window_len_m_ <= 0.5 ||
+            !std::isfinite(assessment_max_linear_mps_) ||
+            assessment_max_linear_mps_ < 0.0 ||
+            assessment_max_linear_mps_ > 6.0 ||
+            !std::isfinite(assessment_max_accel_mps2_) ||
+            assessment_max_accel_mps2_ < 0.0 ||
+            assessment_max_accel_mps2_ > 15.0 || frame_offset.size() != 3 ||
+            !std::isfinite(frame_offset[0]) ||
+            !std::isfinite(frame_offset[1]) ||
+            !std::isfinite(frame_offset[2])) {
             throw std::invalid_argument(
                 "invalid assessment, localization or visualization parameters");
         }
@@ -466,6 +492,29 @@ class DecisionNode : public rclcpp::Node {
             assessment_cones_.push_back(
                 {cone_raw[i], cone_raw[i + 1], cone_raw[i + 2]});
         }
+        // 按现场建图原点对考核航点与桩位执行二维刚体变换（先旋转再平移）。
+        if (std::abs(frame_offset[0]) > 1e-12 ||
+            std::abs(frame_offset[1]) > 1e-12 ||
+            std::abs(frame_offset[2]) > 1e-12) {
+            const double dx = frame_offset[0];
+            const double dy = frame_offset[1];
+            const double dyaw = frame_offset[2];
+            const double c = std::cos(dyaw);
+            const double s = std::sin(dyaw);
+            for (auto &wp : assessment_waypoints_) {
+                const double nx = dx + wp.x * c - wp.y * s;
+                const double ny = dy + wp.x * s + wp.y * c;
+                wp.x = nx;
+                wp.y = ny;
+                wp.yaw += dyaw;
+            }
+            for (auto &cone : assessment_cones_) {
+                const double nx = dx + cone.x * c - cone.y * s;
+                const double ny = dy + cone.x * s + cone.y * c;
+                cone.x = nx;
+                cone.y = ny;
+            }
+        }
         if (assessment_mode_) {
             if (backend != "diesel") {
                 throw std::invalid_argument(
@@ -505,8 +554,22 @@ class DecisionNode : public rclcpp::Node {
             if (!diesel::nav::load_params(params_file, robot_file, &nav_params,
                                           &nav_error) ||
                 !diesel::nav::load_regions_file(regions_file, &regions,
-                                                &nav_error) ||
-                !diesel_navigation_.configure(nav_params, regions)) {
+                                                &nav_error)) {
+                throw std::invalid_argument(
+                    "invalid diesel navigation configuration: " + nav_error);
+            }
+            if (assessment_mode_) {
+                if (assessment_max_linear_mps_ > 0.0) {
+                    nav_params.pursuit.max_linear = assessment_max_linear_mps_;
+                    nav_params.pursuit.min_approach_speed =
+                        std::min(nav_params.pursuit.min_approach_speed,
+                                 assessment_max_linear_mps_ * 0.5);
+                }
+                if (assessment_max_accel_mps2_ > 0.0) {
+                    nav_params.pursuit.max_accel = assessment_max_accel_mps2_;
+                }
+            }
+            if (!diesel_navigation_.configure(nav_params, regions)) {
                 throw std::invalid_argument(
                     "invalid diesel navigation configuration: " + nav_error);
             }
@@ -622,6 +685,13 @@ class DecisionNode : public rclcpp::Node {
                 received_ms_ = steady_ms();
                 received_ = true;
             });
+        if (assessment_mode_ && assessment_start_paused_) {
+            external_estop_ = true;
+            RCLCPP_WARN(
+                get_logger(),
+                "assessment_start_paused=true: 已锁定零速等待放行"
+                "（核对定位与桩位后发布 /decision/emergency_stop=false 启动）");
+        }
         const auto estop_qos =
             rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
         estop_sub_ = create_subscription<std_msgs::msg::Bool>(
@@ -634,10 +704,27 @@ class DecisionNode : public rclcpp::Node {
         RCLCPP_INFO(
             get_logger(),
             "diesel_decision_node started: backend=%s assessment_mode=%s "
-            "cmd_vel_frame=%s pose_source=%s viz=%s",
+            "start_paused=%s max_linear=%.2f cmd_vel_frame=%s pose_source=%s "
+            "viz=%s",
             backend.c_str(), assessment_mode_ ? "true" : "false",
-            cmd_vel_frame_.c_str(), pose_source_.c_str(),
-            viz_enabled_ ? "true" : "false");
+            assessment_start_paused_ ? "true" : "false",
+            assessment_max_linear_mps_, cmd_vel_frame_.c_str(),
+            pose_source_.c_str(), viz_enabled_ ? "true" : "false");
+    }
+
+    /// 退出或急停兜底：立即向底盘发布零速 Twist（仅在启用 diesel 后端时生效）。
+    void publish_zero_cmd_vel()
+    {
+#ifdef DIESEL_HAS_NAV_ENGINE
+        if (!use_diesel_ || !velocity_pub_) {
+            return;
+        }
+        try {
+            velocity_pub_->publish(geometry_msgs::msg::Twist{});
+        } catch (...) {
+            // 上下文销毁期间允许忽略发布异常，避免影响退出流程。
+        }
+#endif
     }
 
   private:
@@ -901,6 +988,12 @@ class DecisionNode : public rclcpp::Node {
             command.linear.y = velocity.vy;
         }
         command.angular.z = velocity.omega;
+        // fail-closed：拦截任何非有限速度输出，防止异常指令直接冲撞底盘。
+        if (!std::isfinite(command.linear.x) ||
+            !std::isfinite(command.linear.y) ||
+            !std::isfinite(command.angular.z)) {
+            command = geometry_msgs::msg::Twist{};
+        }
         velocity_pub_->publish(command);
     }
 
@@ -1762,6 +1855,9 @@ class DecisionNode : public rclcpp::Node {
     double assessment_pass_radius_m_ = 0.45;
     double assessment_goal_tol_m_ = 0.18;
     double assessment_window_len_m_ = 4.5;
+    bool assessment_start_paused_ = false;
+    double assessment_max_linear_mps_ = 0.0;
+    double assessment_max_accel_mps2_ = 0.0;
     std::vector<NavigationGoal> assessment_waypoints_;
     std::vector<ConeMarkerSpec> assessment_cones_;
     std::string cmd_vel_frame_ = "base_footprint";
@@ -1787,7 +1883,16 @@ int main(int argc, char **argv)
 {
     rclcpp::init(argc, argv);
     try {
-        rclcpp::spin(std::make_shared<diesel::decision::DecisionNode>());
+        auto node = std::make_shared<diesel::decision::DecisionNode>();
+        // 注册 SIGINT / 上下文关闭钩子，退出前主动补发零速防止底盘滑行。
+        rclcpp::on_shutdown(
+            [weak = std::weak_ptr<diesel::decision::DecisionNode>(node)] {
+                if (auto locked = weak.lock()) {
+                    locked->publish_zero_cmd_vel();
+                }
+            });
+        rclcpp::spin(node);
+        node->publish_zero_cmd_vel();
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         rclcpp::shutdown();

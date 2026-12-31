@@ -65,6 +65,13 @@ diesel_decision_node:
     assessment_waypoint_pass_radius_m: 0.45
     assessment_goal_tolerance_m: 0.18
     assessment_window_length_m: 4.5
+    # 实车调车安全开关：置 true 时启动即进入锁存急停，待 RViz2 核对定位/桩位后再发 emergency_stop=false 放行。
+    assessment_start_paused: false
+    # 考核模式线速度/加速度上限覆盖（0.0 表示沿用 nav_params_file 默认值；>0 便于实车渐进提速或无功率上限冲刺）。
+    assessment_max_linear_mps: 0.0
+    assessment_max_accel_mps2: 0.0
+    # 考核航点与桩位刚体坐标偏移 [dx_m, dy_m, dyaw_rad]（按原点旋转再平移，默认零偏移）。
+    assessment_frame_offset: [0.0, 0.0, 0.0]
     # cmd_vel 输出坐标系：base_footprint（按 -yaw 旋至 REP-103 车体系，推荐实车）或 map（透传世界系）。
     cmd_vel_frame: base_footprint
     # 位姿输入源：auto（优先 localization/state，无定位包时兼容 odom）/ odom / localization_state。
