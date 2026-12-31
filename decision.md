@@ -14,7 +14,11 @@ Decision: 在 `feat/rmul2027-onboard-prep` 分支以完全向后兼容方式落�
 
 Breaking Changes: 无破坏性 API 或消息变更；所有新增 ROS 参数均有向后兼容默认值，既有比赛模式与 M3.6 默认配置行为不变。
 
-Validation: 需求冻结先行提交；待代码落地后在 `ubuntu22-vm`（Ubuntu 22.04.5 + ROS 2 Humble）完成 Suite A/B/C/D 全量复测（含 `scenario:=tunnel` 3 趟实图通关、`start_paused` + `max_linear` 冒烟与 `pytest` 新增标定单测）后补录实测数据。
+Validation: 2026-12-31 在 `ubuntu22-vm`（Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp 4.11.1`）完成全部 4 套验证并实测修复 `SIGINT` 零速刷出时序（`3b97b1f`：首次用 `rclcpp::on_shutdown` 实测发现默认信号处理器会先关闭 DDS 导致零速未发出，改用 `SignalHandlerOptions::None` + 自定义信号标志 + 退出前双发零速 40 ms 刷出）：
+- **Suite A（`ci-ros2.yml` Humble `AUTO --symlink-install` Release）**：`colcon test` **12/12 PASS**（`0.93 s`，`0 errors / 0 failures / 0 skipped`）、`smoke_ros_runtime.py` **OK**（`1.965 s`）；
+- **Suite B（干净无定位环境 `m36_full`，`-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation>` Release）**：`ctest` **14/14 PASS**（`8.33 s`，`#1 diesel_nav_backend_test` `0.44 s`、`#14 diesel_real_map_integration_test` `6.97 s`）、`smoke_ros_runtime.py` **OK**（`1.852 s`）、`smoke_diesel_ros_runtime.py` **PASS**、`smoke_assessment_ros_runtime.py` **PASS**（启动暂停 `start_paused=true` 保持零速 + RViz2 预显 + 放行 + `max_linear=2.2` 限速 + 中途急停 + 动态避障 + 8 路 RViz2 话题，`min_cone=0.487 m`、`min_dyn=0.537 m`、`peak_v=2.20 m/s`、`cmds=837`）；`assessment.launch.py` 纯传 `nav_dir:=` 验证：`slalom` 进入 `Running`（`2.97 s`，`max_v=0.60 m/s`）、`field` 实图进入 `Running`（`9.95 s`，`max_v=0.47 m/s`）、`tunnel` 官方红方隧道连续往返 3 次通关（`21.22 s`，`phase=Succeeded`，`wp=3`，`cmds=252`）、`diesel_generate_slalom` + `profile_file` + `start_paused:=true` 锁存 `EmergencyStop` 零速通过；
+- **Suite C（`m36_loc_dec` 链接 `libdiesel_localization_ros__rosidl_typesupport_cpp.so`）**：`ctest` **14/14 PASS**（`8.52 s`）；活体 `SUITE_C2_PASS`（`LOC_OK | obs=1` `cmd=(0.46, -0.38)` → `STATE_LOST` `PoseInvalidOrStale` `0.00 m/s` `obs=0` → `STATE_OK` 恢复 `cmd=(0.29, 0.00)` → **`[C2 SHUTDOWN ZERO OK]` `SIGINT` 瞬时刷出零速**），残余节点 `0`；
+- **Suite D（静态门禁与 Python 单测）**：`clang-format 23.1.5` 47/47 零差异、`black 26.10.1` 11/11 零差异、`ruff check --isolated .` PASS、`pytest -v test` **7/7 PASS**（`0.28 s`：`test_analyze_trace.py` 3/3 + `test_generate_slalom_profile.py` 4/4）、`verify_m1.py` 5/5 PASS（66 参数 / 17 BT 节点 / 0 非白名单命名残留）。
 
 ## Decision
 

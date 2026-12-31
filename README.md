@@ -85,6 +85,41 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
    - 新增 `scripts/generate_slalom_profile.py`（安装为 `diesel_generate_slalom`）：输入现场实测 `--start X Y` 及 `--heading-deg` 或 `--cone1 X1 Y1`（自动反算旋转角并校验实测桩距与官方 `6.083 m` 偏差），一键生成严格符合 6 m × 1 m 几何布局、默认开启 `assessment_start_paused: true` 的绕桩 YAML；
    - 配套纯 Python 无 `rclpy` 单测 `test/test_generate_slalom_profile.py`（纳入 CI `test-python` `pytest`）。
 
+> **实车 5 步调车与 1.6 考核操作清单**：
+>
+> ```bash
+> # 1) 建图后在 RViz2 拾取起点 (X0,Y0) 与 1 号桩 (X1,Y1)，一键生成现场绕桩配置（默认 start_paused=true）：
+> ros2 run diesel_decision diesel_generate_slalom \
+>   --start <X0> <Y0> --cone1 <X1> <Y1> --max-linear 0.6 --max-accel 2.0 -o /tmp/field_slalom.yaml
+> # 2) 实车先低速暂停启动，核对 RViz2 中地图/桩位橙柱/轨迹与真车位置一致（确保底盘桥已订阅 /cmd_vel）：
+> ros2 launch diesel_decision assessment.launch.py \
+>   profile_file:=/tmp/field_slalom.yaml sim:=false start_paused:=true max_linear:=0.6 rviz:=true \
+>   nav_dir:=<diesel_navigation 路径>
+> # 3) 确认无误后发 false 放行起跑（随时发 true 锁存急停；Ctrl-C 退出也会立即刷出两次零速）：
+> ros2 topic pub --once --qos-durability transient_local \
+>   /decision/emergency_stop std_msgs/msg/Bool "{data: false}"
+> # 4) 渐进提速冲刺（0.6 -> 1.2 -> 2.0 -> 3.0+ m/s），正式计时可直接覆盖 max_linear/max_accel：
+> ros2 launch diesel_decision assessment.launch.py \
+>   profile_file:=/tmp/field_slalom.yaml sim:=false start_paused:=true max_linear:=2.5 max_accel:=6.0 rviz:=true \
+>   nav_dir:=<diesel_navigation 路径>
+> # 5) 选做项 3（比赛场地展示）与选做项 5（250 mm 隧道往返 3 次，先确认车高含地胶可过）：
+> ros2 launch diesel_decision assessment.launch.py \
+>   scenario:=field sim:=false start_paused:=true max_linear:=1.2 rviz:=true nav_dir:=<diesel_navigation 路径>
+> ros2 launch diesel_decision assessment.launch.py \
+>   scenario:=tunnel sim:=false start_paused:=true rviz:=true nav_dir:=<diesel_navigation 路径>
+> ```
+>
+> **M3.6.1 全量实测基线（2026-12-31，`ubuntu22-vm` Ubuntu 22.04.5 LTS + ROS 2 Humble + `ros-humble-behaviortree-cpp 4.11.1`，分支 `feat/rmul2027-onboard-prep`）**：
+> - **Suite A（`ci-ros2.yml` Humble `AUTO --symlink-install` Release）**：
+>   `colcon test` **12/12 PASS**（`0.93 s`，`0 errors / 0 failures / 0 skipped`）、`smoke_ros_runtime.py` **OK**（`1.965 s`）；
+> - **Suite B（干净无定位环境 `m36_full`，`-DDIESEL_BUILD_ROS=ON -DDIESEL_NAV_SOURCE_DIR=<diesel_navigation>` Release）**：
+>   `ctest` **14/14 PASS**（`8.33 s`，`#1 diesel_nav_backend_test` `0.44 s`、`#14 diesel_real_map_integration_test` `6.97 s`）、`smoke_ros_runtime.py` **OK**（`1.852 s`）、`smoke_diesel_ros_runtime.py` **PASS**、
+>   `smoke_assessment_ros_runtime.py` **PASS**（启动暂停 `start_paused=true` 零速保持 + RViz2 预显 + 放行 + `max_linear=2.2` 限速 + 中途急停 + 动态避障 + 8 路 RViz2 话题，`min_cone=0.487 m`、`min_dyn=0.537 m`、`peak_v=2.20 m/s`、`cmds=837`）；
+>   `assessment.launch.py`（未设 `DIESEL_NAV_SOURCE_DIR`，纯传 `nav_dir:=`）：`slalom` 进入 `Running`（`2.97 s`，`max_v=0.60 m/s`）、`field` 实图进入 `Running`（`9.95 s`，`max_v=0.47 m/s`）、`tunnel` 连续往返 3 次实图通关（`21.22 s`，`phase=Succeeded`，`wp=3`，`cmds=252`）、`diesel_generate_slalom` + `profile_file` + `start_paused:=true` 启动锁存 `EmergencyStop` 零速通过；
+> - **Suite C（`m36_loc_dec` 链接 `libdiesel_localization_ros__rosidl_typesupport_cpp.so`）**：
+>   `ctest` **14/14 PASS**（`8.52 s`）；活体三阶段 + `SIGINT` 刷零验证全过（`SUITE_C2_PASS`：`LOC_OK | obs=1` `cmd=(0.46, -0.38)` → `STATE_LOST` `PoseInvalidOrStale` `0.00 m/s` `obs=0` → `STATE_OK` 恢复 `cmd=(0.29, 0.00)` → **`SIGINT` 瞬时刷出零速 `[C2 SHUTDOWN ZERO OK]`**），残余节点 `0`；
+> - **Suite D（静态门禁与 Python 单测）**：`clang-format 23.1.5` 47/47 零差异、`black 26.10.1` 11/11 零差异、`ruff check --isolated .` PASS、`pytest -v test` **7/7 PASS**（`0.28 s`：含 `test_analyze_trace.py` 3/3 与 `test_generate_slalom_profile.py` 4/4）、`verify_m1.py` 5/5 PASS（66 参数 / 17 BT 节点 / 0 非白名单命名残留）。
+
 ## M3.5：跨进程局部代价查询与结构化视觉语义预置（2026-12-19 冻结）
 
 在 M3-A（真实 STEP 地图 4 场景全链路与 ROS 2 Humble 统一）基础上，面向 `diesel_interfaces#20`（D01–D22）与

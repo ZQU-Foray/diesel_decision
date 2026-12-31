@@ -6,10 +6,10 @@
 
 分支：`feat/rmul2027-onboard-prep`（接续 M3.6 基线 `515ab0f`，面向真车下地渐进调速、现场建图快速标定与选做项 5 隧道 × 3 考核）。
 
-- [ ] Commit 1：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.6.1 需求与工程决策
-- [ ] Commit 2：`decision.yaml` 与 `decision_node.cpp` 新增 `assessment_start_paused`、运行时速度/加速度覆盖、`assessment_frame_offset`、`/cmd_vel` 非有限拦截与 `SIGINT` 退出归零
-- [ ] Commit 3：修复 `assessment.launch.py` `nav_dir` 与扩展参数，新增 `assessment_tunnel.yaml`（`scenario:=tunnel` 离散往返 3 次）、现场绕桩标定 CLI `scripts/generate_slalom_profile.py` 与 `test/test_generate_slalom_profile.py`，同步 `CMakeLists.txt` 与 `tree.md`
-- [ ] Commit 4 & 5：扩展 `smoke_assessment_ros_runtime.py` 覆盖启动暂停/放行与限速，在 `ubuntu22-vm`（Ubuntu 22.04.5 + ROS 2 Humble）完成 Suite A/B/C/D 全量验收，补充实车 5 步调车清单并推送分支
+- [x] Commit 1（`bc3ada7`）：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.6.1 需求与工程决策
+- [x] Commit 2（`0e08d4a`）& Commit 5（`3b97b1f`）：`decision.yaml` 与 `decision_node.cpp` 新增 `assessment_start_paused`、运行时速度/加速度覆盖、`assessment_frame_offset`、`/cmd_vel` 非有限拦截与禁用默认信号处理器后的 `SIGINT`/`SIGTERM` 双发零速刷出
+- [x] Commit 3（`68297ed`）：修复 `assessment.launch.py` `nav_dir` 与扩展参数，新增 `assessment_tunnel.yaml`（`scenario:=tunnel` 离散往返 3 次）、现场绕桩标定 CLI `scripts/generate_slalom_profile.py` 与 `test/test_generate_slalom_profile.py`，同步 `CMakeLists.txt` 与 `tree.md`
+- [x] Commit 4（`825934b`）& 验收：扩展 `smoke_assessment_ros_runtime.py` 覆盖启动暂停/放行与 `2.2 m/s` 限速，在 `ubuntu22-vm`（Ubuntu 22.04.5 + ROS 2 Humble）完成 Suite A（12/12 `0.93 s` + `smoke_ros_runtime.py` OK `1.965 s`）、Suite B（干净无定位构建 14/14 `8.33 s` + `smoke_assessment_ros_runtime.py` PASS + `assessment.launch.py` `slalom`/`field`/`tunnel` 3 趟通关 `21.22 s`/自定义 `start_paused` 全通）、Suite C（14/14 `8.52 s` + `SUITE_C2_PASS` 含 `SIGINT` 瞬时刷零）、Suite D（`clang-format` 47/47、`black` 11/11、`ruff`、`pytest` 7/7 `0.28 s`、`verify_m1.py` 5/5 66 参数全绿，残余节点 `0`），补充实车 5 步调车清单并推送分支
 
 ## M3.6：2027.1.6 完整形态考核包（2026-12-26 启动）
 
@@ -329,13 +329,13 @@ P3 源码仍在同一工作区维护，Ubuntu 使用独立 `~/diesel_build/p3` �
 
 ## 当前 Agent State
 
-M3_6_ASSESSMENT_HUMBLE_VERIFIED
+M3_6_1_REAL_CAR_READY_HUMBLE_VERIFIED
 
 ## Before Snapshot
 
 历史基线 commit hash: 300b886（恢复前记录）
 M1 分支起点 commit hash: 750fde5
-当前分支: feat/rmul2027-onboard-prep（切自 PR #6 已审阅基线 cde6cf8，含 M3.5 预置与 M3.6 2027.1.6 完整形态考核包，Ubuntu 22.04 Humble 全量验证通过）
+当前分支: feat/rmul2027-onboard-prep（切自 PR #6 已审阅基线 cde6cf8，含 M3.5 预置、M3.6 完整形态考核包与 M3.6.1 实车调车加固/隧道考核，Ubuntu 22.04 Humble 全量验证通过）
 P5 基线提交: ae2e2aa；Ubuntu p5 五组 CTest 和 ROS 冒烟测试通过（用户截图）。
 P6 功能提交: 15324fc；全新 p7 目录编译并通过 CTest 6/6。先前 p6 构建的技能测试异常，
 可能与旧环境或产物混用有关；未经定位，不记录为已确认根因。
