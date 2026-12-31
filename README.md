@@ -65,6 +65,26 @@ L5 三层决策 + L2 横向协同端口 + X5 分布式协同
 > - **Suite D（静态门禁与 Python 单测）**：`clang-format 23.1.5` 47/47 文件 0 差异、`black 26.10.1` 9/9 文件 0 差异、`ruff check --isolated .` PASS、`python3 -m pytest -v test/test_analyze_trace.py` **3/3 PASS**（`0.12 s`）、`verify_m1.py` 5/5 PASS（62 参数 / 17 BT 节点 / 0 非白名单命名残留）、7 份 YAML/RViz 解析通过、私有宿主机路径清零。
 > - **真车联调前置提醒**：`diesel_platform/dev` 当前仍缺实车 `/cmd_vel → RoboLink` 串口桥节点（可复用 `diesel_simulation/src/diesel_sim_mcu/src/sim_mcu_bridge.cpp` 的 `UsbCdcPort + RoboLinkHostLink` 模板适配 `/dev/ttyACM*`）；联调前须先核对底盘坐标系与 `cmd_vel_frame`（默认 `base_footprint`）一致并测通物理急停与 `/decision/emergency_stop`。
 
+### M3.6.1 实车调车加固与选做项 5 隧道考核（2026-12-31 冻结）
+
+面向哨兵真车下地调车与 2027.1.6 15:00 完整形态考核现场标定，在保持全部既有默认行为与 CI 矩阵 100% 向后兼容的前提下，增量冻结以下 5 项能力：
+
+1. **实车调车安全开关、限速覆盖与刚体坐标偏移**（全构建无条件声明校验，保障无 `geometry_msgs` 的 `ros-runtime.yml` CI 持续绿灯）：
+   - `assessment_start_paused`（`bool`，默认 `false`）：为 `true` 且启用 `assessment_mode` 时，节点启动即锁定 `external_estop_=true` 并输出告警，持续发布零速与完整 RViz2 可视化，待现场核对定位/桩位后发布 `/decision/emergency_stop=false` 放行；
+   - `assessment_max_linear_mps`（`double`，默认 `0.0`，合法域 `[0.0, 6.0]`，6.0 m/s 为全向底盘物理安全上限）与 `assessment_max_accel_mps2`（`double`，默认 `0.0`，合法域 `[0.0, 15.0]`）：`0.0` 沿用 `nav_params_file` 默认值；`> 0.0` 在 `assessment_mode` 下覆盖 `PursuitParams::max_linear` / `max_accel`（并同步钳位 `min_approach_speed <= max_linear * 0.5`），支持实车 `0.6 → 1.2 → 2.0 → 全速` 渐进提速；
+   - `assessment_frame_offset`（`double[3]`，默认 `[0.0, 0.0, 0.0]`）：刚体二维变换 `[dx_m, dy_m, dyaw_rad]`，启动时对全部 `assessment_waypoints` 与 `assessment_cone_markers` 先绕原点旋转再平移，便于直接对齐现场建图原点。
+2. **`/cmd_vel` 非有限值拦截与退出归零**：
+   - `publish_cmd_vel()` 发布前强制校验三轴速度均为有限值，遇 `NaN`/`Inf` 立即 fail-closed 归零；
+   - 节点注册退出钩子（`SIGINT` / `rclcpp::on_shutdown` 与 `spin` 返回后双保险），停机瞬间主动发布零速 `geometry_msgs/Twist`，防止底盘控制器依赖超时前滑行。
+3. **`launch/assessment.launch.py` 参数补全**：
+   - 补齐 `nav_dir` 参数（修复文档示例与 launch 声明不一致问题），并透传 `profile_file`、`scenario:=slalom|field|tunnel`、`start_paused`、`max_linear`、`max_accel`、`offset_x`、`offset_y`、`offset_yaw`、`tunnel_bypass`；仿真模式下同步将 `--nav-dir` 传给 `diesel_assessment_sim`。
+4. **选做项 5（+5 分）：250 mm 隧道连续往返 3 次考核配置**：
+   - 新增 `config/profiles/assessment_tunnel.yaml`，复用 RMUL 2027 官方红方隧道 `(2.40, 7.46) <-> (4.60, 7.46)` 执行 3 趟连续穿越（`[4.60, 7.46, 0.0, 2.40, 7.46, 0.0, 4.60, 7.46, 0.0]`）；采用 **`assessment_continuous: false`** 离散航点模式，避免 180° 往返路径在 4.5 m 单调前向滑窗内自重叠；限速 `1.0 m/s`、`2.5 m/s²` 抑制 243 mm 车高在 250 mm 净高隧道内的俯仰弹跳；
+   - `scripts/assessment_sim_harness.py` 新增 `--scenario tunnel`（加载 `rmul_2027.yaml` 并置于西入口 `(2.40, 7.46)`）与 `--nav-dir`。
+5. **现场 6 m × 1 m 绕桩标定 YAML 生成器（纯标准库）**：
+   - 新增 `scripts/generate_slalom_profile.py`（安装为 `diesel_generate_slalom`）：输入现场实测 `--start X Y` 及 `--heading-deg` 或 `--cone1 X1 Y1`（自动反算旋转角并校验实测桩距与官方 `6.083 m` 偏差），一键生成严格符合 6 m × 1 m 几何布局、默认开启 `assessment_start_paused: true` 的绕桩 YAML；
+   - 配套纯 Python 无 `rclpy` 单测 `test/test_generate_slalom_profile.py`（纳入 CI `test-python` `pytest`）。
+
 ## M3.5：跨进程局部代价查询与结构化视觉语义预置（2026-12-19 冻结）
 
 在 M3-A（真实 STEP 地图 4 场景全链路与 ROS 2 Humble 统一）基础上，面向 `diesel_interfaces#20`（D01–D22）与

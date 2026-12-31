@@ -2,6 +2,15 @@
 
 系统集成的阶段顺序、跨仓依赖和验收门槛见 [execution_plan.md](execution_plan.md)。后续执行以该文档为总路径，本文件继续记录逐阶段进度与证据。
 
+## M3.6.1：实车调车加固与选做项 5 隧道考核（2026-12-31 启动）
+
+分支：`feat/rmul2027-onboard-prep`（接续 M3.6 基线 `515ab0f`，面向真车下地渐进调速、现场建图快速标定与选做项 5 隧道 × 3 考核）。
+
+- [ ] Commit 1：在 `README.md`、`plan.md`、`decision.md` 冻结 M3.6.1 需求与工程决策
+- [ ] Commit 2：`decision.yaml` 与 `decision_node.cpp` 新增 `assessment_start_paused`、运行时速度/加速度覆盖、`assessment_frame_offset`、`/cmd_vel` 非有限拦截与 `SIGINT` 退出归零
+- [ ] Commit 3：修复 `assessment.launch.py` `nav_dir` 与扩展参数，新增 `assessment_tunnel.yaml`（`scenario:=tunnel` 离散往返 3 次）、现场绕桩标定 CLI `scripts/generate_slalom_profile.py` 与 `test/test_generate_slalom_profile.py`，同步 `CMakeLists.txt` 与 `tree.md`
+- [ ] Commit 4 & 5：扩展 `smoke_assessment_ros_runtime.py` 覆盖启动暂停/放行与限速，在 `ubuntu22-vm`（Ubuntu 22.04.5 + ROS 2 Humble）完成 Suite A/B/C/D 全量验收，补充实车 5 步调车清单并推送分支
+
 ## M3.6：2027.1.6 完整形态考核包（2026-12-26 启动）
 
 分支：`feat/rmul2027-onboard-prep`（接续 M3.5 基线 `c9c6ca2`，落实用户拍板的方案 A：内嵌 `NavEngine` 跑全自动绕桩 + RViz2 四要素可视化 + 开源合规）。

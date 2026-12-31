@@ -2,6 +2,22 @@
 
 ## Decision
 
+Date: 2026-12-31
+
+Context: 哨兵真车已出车进入场地调车阶段，冲刺 2027.1.6 15:00 完整形态考核。对 `diesel_decision`（`515ab0f`）进行实车就绪审计发现 4 处高频踩坑点：(1) `launch/assessment.launch.py` 未声明 `README.md` 中示例的 `nav_dir` 参数，且缺少 `profile_file` 与调车覆盖参数；(2) `assessment_mode` 启动即按 `2.5 m/s` 发速度，缺少上车前锁定等待的 `assessment_start_paused`、渐进提速用的运行时限速/限加覆盖、`publish_cmd_vel()` 非有限值拦截与 `SIGINT` 退出瞬时归零；(3) 现场 SLAM 建图原点与朝向任意，手算旋转 13 个绕桩航点与 4 个桩位极易出错；(4) 选做项 5（250 mm 隧道连续往返 3 次）尚无配置文件，且若沿用连续拼接 `assessment_continuous: true`，180° 往返路线会在 `4.5 m` 单调前向滑窗内产生自重叠与跳点。
+
+Decision: 在 `feat/rmul2027-onboard-prep` 分支以完全向后兼容方式落地 M3.6.1 实车调车加固包：
+1. 在 `decision.yaml` 与 `decision_node.cpp`（`#ifdef DIESEL_HAS_NAV_ENGINE` 之外无条件声明校验，保障无 `geometry_msgs` 的 `ros-runtime.yml` CI 零破坏）新增 `assessment_start_paused`、`assessment_max_linear_mps`、`assessment_max_accel_mps2` 与 `assessment_frame_offset`，并在 `publish_cmd_vel()` 增加非有限值归零与退出钩子瞬时零速发布；
+2. 补齐 `launch/assessment.launch.py` 全部实车参数（`nav_dir`、`profile_file`、`start_paused`、`max_linear`、`max_accel`、`offset_x/y/yaw`、`tunnel_bypass`、`scenario:=tunnel`）；
+3. 新增 `config/profiles/assessment_tunnel.yaml` 并明确采用 **`assessment_continuous: false`** 离散航点模式跑通官方红方隧道 `(2.40, 7.46) <-> (4.60, 7.46)` 往返 3 次（限速 `1.0 m/s` / `2.5 m/s²` 保护 7 mm 顶隙），同步扩展 `assessment_sim_harness.py` 支持 `--scenario tunnel` 与 `--nav-dir`；
+4. 新增零外部依赖的现场标定 CLI `scripts/generate_slalom_profile.py`（安装为 `diesel_generate_slalom`）及纯 Python 单测 `test/test_generate_slalom_profile.py`，支持 `--start` + `--heading-deg` 或 `--cone1` 一键反算旋转生成严格 6 m × 1 m 绕桩 YAML（默认 `assessment_start_paused: true`）。
+
+Breaking Changes: 无破坏性 API 或消息变更；所有新增 ROS 参数均有向后兼容默认值，既有比赛模式与 M3.6 默认配置行为不变。
+
+Validation: 需求冻结先行提交；待代码落地后在 `ubuntu22-vm`（Ubuntu 22.04.5 + ROS 2 Humble）完成 Suite A/B/C/D 全量复测（含 `scenario:=tunnel` 3 趟实图通关、`start_paused` + `max_linear` 冒烟与 `pytest` 新增标定单测）后补录实测数据。
+
+## Decision
+
 Date: 2026-12-26
 
 Context: 面向 2027.1.6 15:00 完整形态考核（必做 1：6 m × 1 m 全自动全速单趟绕 4 桩计用时；选做 3：比赛场地自主移动/定位/避障/路径规划 + 同步可视化；开源审查），用户拍板采用方案 A（由 `diesel_decision_node` 内嵌 `diesel::nav` 直接完成多航点闭环与 RViz2 可视化，不阻塞等待独立 `NavigateToGoal.action` 与 `diesel_navigation` 未合 PR）。同时源码审计发现两项实车关键隐患：(1) `diesel::nav::PursuitController` 输出的 `(vx, vy)` 处于 `map` 坐标系，直接发往 REP-103 车体系底盘会在非零偏航角下跑偏撞桩；(2) 若用单点 `NavEngine::set_goal` 逐个切换绕桩航点，每个中间点都会触发 `approach_scaling_dist` 减速与 `controller_.reset()` 归零停顿，且全局最近点搜索在 1 m 间距 S 弯/往返路径上存在跨腿跳点风险。
