@@ -96,6 +96,8 @@ def main() -> None:
     latest_cmd = Twist()
     cmd_count = 0
     zero_cmd_streak = 0
+    peak_speed = 0.0
+    hud_texts = []
     statuses = []
     viz_seen = {
         "trail": 0,
@@ -109,9 +111,11 @@ def main() -> None:
     }
 
     def on_cmd(msg: Twist) -> None:
-        nonlocal latest_cmd, cmd_count, zero_cmd_streak
+        nonlocal latest_cmd, cmd_count, zero_cmd_streak, peak_speed
         latest_cmd = msg
         cmd_count += 1
+        speed = math.hypot(msg.linear.x, msg.linear.y)
+        peak_speed = max(peak_speed, speed)
         if abs(msg.linear.x) + abs(msg.linear.y) + abs(msg.angular.z) < 1e-6:
             zero_cmd_streak += 1
         else:
@@ -149,8 +153,10 @@ def main() -> None:
             viz_seen["vel_arrow"] += 1
 
     def on_hud(msg: Marker) -> None:
-        if "ASSESS" in msg.text and "WP" in msg.text:
-            viz_seen["hud"] += 1
+        if msg.text:
+            hud_texts.append(msg.text)
+            if "ASSESS" in msg.text and "WP" in msg.text:
+                viz_seen["hud"] += 1
 
     node.create_subscription(Twist, "cmd_vel", on_cmd, 10)
     node.create_subscription(
@@ -182,6 +188,10 @@ def main() -> None:
         "-p",
         "backend:=diesel",
         "-p",
+        "assessment_start_paused:=true",
+        "-p",
+        "assessment_max_linear_mps:=2.2",
+        "-p",
         f"nav_params_file:={nav_files[0]}",
         "-p",
         f"nav_robot_file:={nav_files[1]}",
@@ -196,6 +206,8 @@ def main() -> None:
     dyn_obs = (5.5, 3.0)
     min_dyn_dist = float("inf")
     dyn_injected = False
+    paused_verified = False
+    paused_started = 0.0
     estop_tested = False
     estop_active = False
     estop_zero_ok = False
@@ -210,7 +222,8 @@ def main() -> None:
             start_new_session=True,
         )
         try:
-            deadline = time.monotonic() + 35.0
+            # 启动暂停约 1 s + 中途急停约 0.5 s + 2.2 m/s 限速在 VM 下需留足余量。
+            deadline = time.monotonic() + 48.0
             last_step = time.monotonic()
             map_sent = False
             while time.monotonic() < deadline:
@@ -257,6 +270,26 @@ def main() -> None:
 
                 last_status = statuses[-1] if statuses else None
                 if last_status is not None:
+                    if not paused_verified:
+                        if paused_started == 0.0:
+                            paused_started = now
+                        if peak_speed > 1e-6:
+                            raise RuntimeError(
+                                f"start_paused=true 期间不应发布非零速度: {peak_speed:.3f}"
+                            )
+                        if (
+                            now - paused_started >= 0.6
+                            and viz_seen["waypoints"] > 0
+                            and viz_seen["costmap_inflated"] > 0
+                            and any("ESTOP" in t for t in hud_texts)
+                        ):
+                            paused_verified = True
+                            estop_pub.publish(Bool(data=False))
+                        for _ in range(32):
+                            rclpy.spin_once(node, timeout_sec=0.0)
+                        time.sleep(0.02)
+                        continue
+
                     if not estop_tested and last_status.patrol_index >= 2:
                         estop_tested = True
                         estop_active = True
@@ -303,6 +336,12 @@ def main() -> None:
                     f"viz={viz_seen}"
                 )
 
+            if not paused_verified:
+                raise RuntimeError("start_paused=true 暂停锁存与 RViz2 预显未通过")
+            if not (0.5 < peak_speed <= 2.25):
+                raise RuntimeError(
+                    f"assessment_max_linear_mps=2.2 限速未生效: peak={peak_speed:.3f} m/s"
+                )
             if not estop_zero_ok:
                 raise RuntimeError("急停触发后未观测到连续归零速度")
             if min_cone_dist <= 0.45:
@@ -313,9 +352,9 @@ def main() -> None:
             if missing_viz:
                 raise RuntimeError(f"缺少 RViz2 可视化话题输出: {missing_viz}")
             print(
-                f"PASS: 6m x 1m 四桩全自动绕桩+急停+动态避障+8路RViz可视化通过 "
+                f"PASS: 6m x 1m 四桩全自动绕桩+启动暂停+限速+急停+动态避障+8路RViz可视化通过 "
                 f"(min_cone={min_cone_dist:.3f}m, min_dyn={min_dyn_dist:.3f}m, "
-                f"cmds={cmd_count})"
+                f"peak_v={peak_speed:.2f}m/s, cmds={cmd_count})"
             )
         except Exception:
             log.flush()
